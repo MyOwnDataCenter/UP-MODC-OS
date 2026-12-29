@@ -150,6 +150,14 @@ const GREETD_SESSION = '/usr/share/omarchy/default/splash/login-session'
 const GREETD_ONCE = '/run/modc-sign-in/greetd.toml'
 const GREETD_ONCE_DROPIN_DIR = '/run/systemd/system/greetd.service.d'
 const GREETD_ONCE_DROPIN = `${GREETD_ONCE_DROPIN_DIR}/zz-modc-sign-in.conf`
+const LIGHTDM_CONF = '/etc/lightdm/lightdm.conf'
+const LIGHTDM_CONF_DIR = '/etc/lightdm/lightdm.conf.d'
+const LIGHTDM_SESSION = '/usr/share/xsessions/i3-up.desktop'
+const LIGHTDM_ONCE = '/run/modc-sign-in/lightdm.conf'
+const LIGHTDM_ONCE_DROPIN_DIR = '/run/systemd/system/lightdm.service.d'
+const LIGHTDM_ONCE_DROPIN = `${LIGHTDM_ONCE_DROPIN_DIR}/zz-modc-sign-in.conf`
+// There while this user is in the autologin group only for the sign-in under way.
+const LIGHTDM_GROUP_LENT = '/run/modc-sign-in/autologin-group'
 // greetd makes this when it starts, and signs nobody in by itself while it's there.
 const GREETD_RAN = '/run/greetd.run'
 const WIFI_IFACE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/
@@ -173,6 +181,9 @@ export function greetdSignInConfig(text, userName) {
 	}
 	return `${kept.join('\n').trimEnd()}\n\n[initial_session]\ncommand = "${GREETD_SESSION}"\nuser = "${userName}"\n`
 }
+
+// LightDM's own settings, then one sign-in. Later lines win, and --config reads this file alone.
+export const lightdmSignInConfig = (texts, userName) => `${texts.map((text) => String(text).trimEnd()).join('\n\n')}\n\n[Seat:*]\nautologin-guest=false\nautologin-user=${userName}\nautologin-user-timeout=0\nautologin-session=${LIGHTDM_SESSION.split('/').pop().replace('.desktop', '')}\n`
 
 function helperChildEnv() {
 	const env = {PATH: HELPER_PATH, LC_ALL: 'C'}
@@ -814,11 +825,12 @@ export function createHelper({run = defaultRun, user, fs = liveFs, openSocket = 
 	}
 	const exists = (p) => fs.readFile(p).then(() => true, () => false)
 
-	// An updated computer can have both: greetd in use, and SDDM installed but off.
+	// An updated Omarchy can have both: greetd in use, and SDDM installed but off. Up uses LightDM.
 	async function loginScreen() {
 		const says = async (question, name, answer) => (await run('systemctl', [question, `${name}.service`]).catch(() => '')).trim() === answer
-		for (const name of ['greetd', 'sddm']) if (await says('is-active', name, 'active')) return name
-		for (const name of ['greetd', 'sddm']) if (await says('is-enabled', name, 'enabled')) return name
+		const names = ['greetd', 'sddm', 'lightdm']
+		for (const name of names) if (await says('is-active', name, 'active')) return name
+		for (const name of names) if (await says('is-enabled', name, 'enabled')) return name
 		return null
 	}
 	async function waitForSignIn() {
@@ -862,12 +874,41 @@ export function createHelper({run = defaultRun, user, fs = liveFs, openSocket = 
 		}
 	}
 
+	async function clearLightdmOnce() {
+		if (await exists(LIGHTDM_GROUP_LENT)) await run('gpasswd', ['-d', user.name, 'autologin']).catch(() => {})
+		await run('rm', ['-f', LIGHTDM_ONCE_DROPIN, LIGHTDM_ONCE, LIGHTDM_GROUP_LENT])
+		await run('systemctl', ['daemon-reload'])
+	}
+	async function lightdmSignIn() {
+		const main = await fs.readFile(LIGHTDM_CONF, 'utf8').catch(() => null)
+		if (main === null || !(await exists(LIGHTDM_SESSION))) fail('No Up desktop session was found to start.')
+		const extra = []
+		for (const name of (await fs.readdir(LIGHTDM_CONF_DIR).catch(() => [])).filter((x) => x.endsWith('.conf')).sort()) extra.push(await fs.readFile(join(LIGHTDM_CONF_DIR, name), 'utf8'))
+		await fs.mkdir('/run/modc-sign-in', {recursive: true, mode: 0o755})
+		await fs.mkdir(LIGHTDM_ONCE_DROPIN_DIR, {recursive: true})
+		try {
+			// Arch's LightDM signs in without a password only for members of this group.
+			if (!(await run('id', ['-nG', user.name])).trim().split(/\s+/).includes('autologin')) {
+				await run('groupadd', ['-f', '-r', 'autologin'])
+				await fs.writeFile(LIGHTDM_GROUP_LENT, '', {mode: 0o600})
+				await run('gpasswd', ['-a', user.name, 'autologin'])
+			}
+			await fs.writeFile(LIGHTDM_ONCE, lightdmSignInConfig([...extra, main], user.name), {mode: 0o644})
+			await fs.writeFile(LIGHTDM_ONCE_DROPIN, `[Service]\nExecStart=\nExecStart=/usr/bin/lightdm --config ${LIGHTDM_ONCE}\n`, {mode: 0o644})
+			await run('systemctl', ['daemon-reload'])
+			await run('systemctl', ['restart', 'lightdm.service'])
+			return await waitForSignIn()
+		} finally {
+			await clearLightdmOnce().catch(() => {})
+		}
+	}
+
 	const samba = async (fn) => {
 		try {
 			return await fn()
 		} catch (error) {
 			if (/version [`'"]?SAMBA_[^ ]+ not found|cannot open shared object file|undefined symbol/i.test(String(error?.message ?? error)))
-				fail('Samba on this server is half-updated (its programs and libraries are different versions). Update the whole system once (Omarchy menu → Update, or omarchy update in a terminal), then try again.')
+				fail('Samba on this server is half-updated (its programs and libraries are different versions). Update the whole system once (the desktop’s menu → Update), then try again.')
 			throw error
 		}
 	}
@@ -1492,9 +1533,9 @@ export function createHelper({run = defaultRun, user, fs = liveFs, openSocket = 
 			if (sessions.some((x) => x.user === user.name)) return 'already'
 			if (sessions.length) fail('Someone else is signed in to this desktop, so it was left alone.')
 			const manager = await loginScreen()
-			if (!manager) fail('This desktop doesn’t use greetd or SDDM, so this server can’t sign it in.')
+			if (!manager) fail('This desktop doesn’t use greetd, SDDM or LightDM, so this server can’t sign it in.')
 			await run('faillock', ['--user', user.name, '--reset']).catch(() => {})
-			return manager === 'greetd' ? greetdSignIn() : sddmSignIn()
+			return {greetd: greetdSignIn, sddm: sddmSignIn, lightdm: lightdmSignIn}[manager]()
 		},
 		power: async ([what]) => {
 			if (what !== 'reboot' && what !== 'poweroff') fail('Use reboot or poweroff')
@@ -1509,6 +1550,7 @@ export function createHelper({run = defaultRun, user, fs = liveFs, openSocket = 
 		'desktop-sign-in-cleanup': async () => {
 			await run('rm', ['-f', SDDM_ONCE])
 			if (await exists(GREETD_ONCE_DROPIN)) await clearGreetdOnce()
+			if ((await exists(LIGHTDM_ONCE_DROPIN)) || (await exists(LIGHTDM_GROUP_LENT))) await clearLightdmOnce()
 			return 'ok'
 		},
 		'wifi-connect': async ([iface, ssid], stdin) => {
@@ -1762,7 +1804,7 @@ export function createHelper({run = defaultRun, user, fs = liveFs, openSocket = 
 			const had = await run('pacman', ['-Q', 'tailscale']).then(() => true, () => false)
 			if (!had) {
 				const waiting = await run('pacman', ['-Qu']).then((t) => String(t).trim(), () => '')
-				if (waiting) fail('This server has system updates waiting. Update it first (Omarchy menu → Update, or omarchy update in a terminal), then install Tailscale.')
+				if (waiting) fail('This server has system updates waiting. Update it first (the desktop’s menu → Update), then install Tailscale.')
 				await run('pacman', ['-S', '--needed', '--noconfirm', 'tailscale'])
 			}
 			await run('systemctl', ['enable', '--now', 'tailscaled.service'])

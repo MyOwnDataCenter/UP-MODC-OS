@@ -3,7 +3,7 @@ param(
     [string]$Ca = "",
     [string]$Token = "",
     [string]$Allow = "",
-    [string]$Source = "https://raw.githubusercontent.com/MyOwnDataCenter/server",
+    [string]$Source = "https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS",
     [switch]$Uninstall
 )
 

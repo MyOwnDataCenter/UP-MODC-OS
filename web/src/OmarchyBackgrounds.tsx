@@ -12,9 +12,9 @@ export function OmarchyBackgrounds({selected, onChoose, bare = false, theme = nu
 		haptic(6)
 		onChoose(id)
 	}
-	if (themes.isLoading) return <div className="omb-note"><span className="spinner" /> Looking for Omarchy’s backgrounds…</div>
+	if (themes.isLoading) return <div className="omb-note"><span className="spinner" /> Looking for the desktop’s backgrounds…</div>
 	if (!themes.data || !groups.length)
-		return <div className="omb-note">No Omarchy backgrounds found on this server. The Omarchy theme uses its colours without a picture.</div>
+		return <div className="omb-note">No desktop backgrounds found on this server. The desktop’s theme uses its colours without a picture.</div>
 	const shownTheme = bare ? (theme ?? themes.data.theme ?? groups[0].theme) : (open ?? theme ?? themes.data.theme ?? groups[0].theme)
 	const group = groups.find((g) => g.theme === shownTheme) ?? groups[0]
 	const own = theme ? (groups.find((g) => g.theme === theme)?.items[0] ?? null) : null
@@ -22,8 +22,8 @@ export function OmarchyBackgrounds({selected, onChoose, bare = false, theme = nu
 		<div className="omb">
 			{!bare && (
 				<div className="omb-head">
-					<b>Omarchy backgrounds</b>
-					<select className="field" value={group.theme} onChange={(e) => setOpen(e.target.value)} aria-label="Omarchy theme">
+					<b>Desktop backgrounds</b>
+					<select className="field" value={group.theme} onChange={(e) => setOpen(e.target.value)} aria-label="Desktop theme">
 						{groups.map((g) => (
 							<option key={g.theme} value={g.theme}>
 								{g.label}

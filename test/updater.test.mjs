@@ -196,7 +196,7 @@ test('checks and updates from the repository it was installed from (omarchy-serv
 	const asked2 = []
 	const u2 = createUpdater({autoCheck: false, appDir: '/app', dataDir: dir, currentVersion: '0.5.0', run: async () => { throw new Error('no git') }, fetchImpl: async (url) => (asked2.push(String(url)), new Response(JSON.stringify({version: '0.5.0'}))), helperPath: '/nonexistent'})
 	await u2.procedures['system.checkUpdate'].run()
-	assert.ok(asked2[0].startsWith('https://raw.githubusercontent.com/MyOwnDataCenter/server/main/'))
+	assert.ok(asked2[0].startsWith('https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/'))
 })
 
 test('installer prompt: needed after an update the installer hasn’t been run for, then not once it has', async () => {
@@ -522,16 +522,16 @@ test('pre-release channel: an update-channel file saying prerelease checks the p
 	const u = createUpdater({autoCheck: false, appDir: '/app', dataDir: data, currentVersion: '0.5.0', run, fetchImpl, helperPath: '/nonexistent'})
 	const plain = await u.procedures['system.checkUpdate'].run()
 	assert.equal(plain.channel, 'stable')
-	assert.ok(asked.at(-1).includes('/server/main/package.json'))
+	assert.ok(asked.at(-1).includes('/UP-MODC-OS/main/package.json'))
 	await writeFile(join(data, 'update-channel'), 'prerelease\n')
 	const pre = await u.procedures['system.checkUpdate'].run()
 	assert.equal(pre.channel, 'prerelease')
 	assert.equal(pre.available, true, '0.5.0.1 is newer than 0.5.0')
 	assert.equal(pre.name, 'MODC 0.5.0.1 (pre-release)')
-	assert.ok(asked.at(-1).includes('/server/prerelease/package.json'), asked.at(-1))
+	assert.ok(asked.at(-1).includes('/UP-MODC-OS/prerelease/package.json'), asked.at(-1))
 	await writeFile(join(data, 'update-channel'), 'something-else')
 	assert.equal((await u.procedures['system.checkUpdate'].run()).channel, 'stable', 'only "prerelease" switches')
-	assert.ok(asked.at(-1).includes('/server/main/package.json'))
+	assert.ok(asked.at(-1).includes('/UP-MODC-OS/main/package.json'))
 	await rm(join(data, 'update-channel'))
 	assert.equal((await u.procedures['system.checkUpdate'].run()).channel, 'stable')
 	u.stop()

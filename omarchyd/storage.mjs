@@ -425,8 +425,10 @@ export function createStorage({dataDir, home = os.homedir(), files, run = execP,
 	}
 	const helperKnowsGuests = () => readFile(helperFile, 'utf8').then((t) => t.includes('guest ok = yes'), () => false)
 	const onOmarchy = () => run('sh', ['-c', 'command -v omarchy']).then((t) => !!String(t).trim(), () => false)
+	const onUp = () => run('sh', ['-c', 'command -v up-update']).then((t) => !!String(t).trim(), () => false)
 	async function sambaFix(missing) {
 		if (await onOmarchy()) return missing ? 'omarchy update && omarchy pkg add samba' : 'omarchy update'
+		if (await onUp()) return missing ? 'up-update && sudo pacman -S --needed samba' : 'up-update'
 		return 'sudo pacman -Syu --needed samba'
 	}
 	async function sambaHealth() {

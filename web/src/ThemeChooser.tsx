@@ -71,7 +71,7 @@ export function ThemeChooser({
 					]}
 				/>
 			)}
-			<p className="footer-note theme-mode-note">Sun and Moon use the palette marked in each column. Off uses the last of Horizon, Your photo, and Omarchy.</p>
+			<p className="footer-note theme-mode-note">Sun and Moon use the palette marked in each column. Off uses the last of Horizon, Your photo, and Desktop.</p>
 			<div className="theme-board">
 				<div className="theme-picture">
 					{PICTURE_THEME_IDS.map((id) => (

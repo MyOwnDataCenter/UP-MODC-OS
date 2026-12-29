@@ -50,7 +50,7 @@ INSTALLER_REVISION=10
 
 FROM_APP="${OMARCHY_SERVER_FROM_APP:-0}"
 
-REPO="${OMARCHY_SERVER_REPO:-https://github.com/MyOwnDataCenter/server.git}"
+REPO="${OMARCHY_SERVER_REPO:-https://github.com/MyOwnDataCenter/UP-MODC-OS.git}"
 BRANCH="${OMARCHY_SERVER_BRANCH:-main}"
 PORT="${OMARCHY_SERVER_PORT:-7780}"
 BASE="${XDG_DATA_HOME:-$HOME/.local/share}/omarchy-server"
@@ -107,9 +107,20 @@ check_port
 [ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not with sudo. It asks for sudo only to install packages."
 if ! command -v pacman >/dev/null; then
 	found=$( (. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-$ID}") || uname -s)
-	die "This installer is for Omarchy (Arch Linux), but this machine runs $found. Run it on your Omarchy machine."
+	die "This installer is for Up Linux (and Omarchy), but this machine runs $found. Run it on your Up Linux machine."
 fi
 command -v systemctl >/dev/null || die "systemd is required."
+
+# Up Linux: Arch with X11, i3 and LightDM. Its screen is shared with x11vnc; Omarchy's with wayvnc.
+UP_UPDATE="${UP_ROOT:-/usr/local/share/up}/bin/up-update"
+on_up() { [ -f "$UP_UPDATE" ] && ! command -v omarchy >/dev/null 2>&1; }
+if on_up; then screen_pkg=x11vnc; else screen_pkg=wayvnc; fi
+
+# Up's own updater, so its snapshot and migrations run. With -y it restarts the computer by itself
+# after a kernel update, which would cut this installer off, so the restart is asked for at the end
+# of the package step instead.
+up_system_update() { sudo env UP_FINISH_REBOOT_CMD=/usr/bin/true bash "$UP_UPDATE" -y; }
+kernel_modules() { [ -d "/usr/lib/modules/$(uname -r)" ]; }
 
 arch=$(uname -m)
 case "$arch" in
@@ -124,7 +135,7 @@ aarch64)
 esac
 
 need=()
-for pkg in nodejs npm git openssl wayvnc bubblewrap $vm_pkgs libvirt passt libisoburn podman docker-compose btrfs-progs smartmontools ndctl hdparm samba rsync openssh tmux; do pacman -Qi "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
+for pkg in nodejs npm git openssl bubblewrap $screen_pkg $vm_pkgs libvirt passt libisoburn podman docker-compose btrfs-progs smartmontools ndctl hdparm samba rsync openssh tmux; do pacman -Qi "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
 node_bin_ok() { [ -n "$1" ] && [ -x "$1" ] && "$1" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; }
 node_ok() { command -v node >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; }
 system_node_ok() { node_bin_ok /usr/bin/node; }
@@ -158,6 +169,17 @@ if [ ${#need[@]} -gt 0 ] || ! samba_in_step; then
 		omarchy update || die "The system update didn't finish. Run 'omarchy update' (or Omarchy menu → Update), then run this installer again."
 		replace_lts_node
 		[ ${#need[@]} -eq 0 ] || sudo pacman -S --needed --noconfirm "${need[@]}"
+	elif on_up; then
+		say "Up Linux takes a snapshot first, so this can take a while"
+		had_modules=0
+		if kernel_modules; then had_modules=1; fi
+		up_system_update || die "The system update didn't finish. Run 'up-update' (or Super+Space → Update), then run this installer again."
+		replace_lts_node
+		[ ${#need[@]} -eq 0 ] || sudo pacman -S --needed --noconfirm "${need[@]}"
+		if [ "$had_modules" = 1 ] && ! kernel_modules; then
+			say "Linux itself was updated. Restart this computer, then run this installer again to finish."
+			exit 0
+		fi
 	else
 		replace_lts_node
 		sudo pacman -Syu --needed --noconfirm "${need[@]}"
@@ -258,13 +280,15 @@ remove_stale_archzfs() {
 }
 
 if [ "$ZFS" = 1 ]; then
-	command -v yay >/dev/null 2>&1 || die "ZFS is built from the AUR and needs yay (Omarchy includes it). Install yay, then run this again with --zfs."
+	command -v yay >/dev/null 2>&1 || die "ZFS is built from the AUR and needs yay (Omarchy includes it; on Up Linux, installing any AUR package with up-pkg-aur-install adds it). Install yay, then run this again with --zfs."
 
 	remove_stale_archzfs /etc/pacman.conf
 
 	if command -v omarchy >/dev/null 2>&1; then
 		say "Updating the system with 'omarchy update' first (Omarchy's own way)"
 		omarchy update || die "'omarchy update' didn't finish. Run it yourself, then run this installer again with --zfs."
+	elif on_up; then
+		up_system_update || die "'up-update' didn't finish. Run it yourself, then run this installer again with --zfs."
 	else
 		sudo pacman -Syu --noconfirm || die "Updating the system failed (see above)"
 	fi
@@ -335,6 +359,8 @@ chmod +x "$APP/bin/modc" "$APP/bin/omarchy-server"
 ln -sf "$APP/bin/modc" "$HOME/.local/bin/modc"
 ln -sf "$APP/bin/omarchy-server" "$HOME/.local/bin/omarchy-server"
 ln -sf "$APP/bin/machines-add-lxc" "$HOME/.local/bin/machines-add-lxc"
+# Up's shell doesn't look in ~/.local/bin.
+if on_up && [ ! -e /usr/local/bin/modc ]; then sudo ln -s "$HOME/.local/bin/modc" /usr/local/bin/modc; fi
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 cat >"$APPS/omarchy-server.desktop" <<EOF
 [Desktop Entry]
@@ -364,7 +390,7 @@ offer_top_bar_widget() {
 		touch "$BASE/.widget-offered"
 	fi
 }
-if [ ! -e "$BASE/.widget-offered" ]; then
+if ! on_up && [ ! -e "$BASE/.widget-offered" ]; then
 	offer_top_bar_widget
 fi
 
@@ -439,6 +465,13 @@ NoNewPrivileges=yes
 WantedBy=default.target
 EOF
 
+# On Up the server starts screen sharing itself, when someone opens the desktop.
+DESKTOP_UNITS=()
+if on_up; then
+	systemctl --user disable omarchy-server-desktop.service >/dev/null 2>&1 || true
+	rm -f "$UNITS/omarchy-server-desktop.service"
+else
+DESKTOP_UNITS=(omarchy-server-desktop.service)
 cat >"$UNITS/omarchy-server-desktop.service" <<'EOF'
 [Unit]
 Description=MODC: share this Omarchy desktop with the web app (private socket)
@@ -455,8 +488,9 @@ RestartSec=3
 [Install]
 WantedBy=graphical-session.target
 EOF
+fi
 systemctl --user daemon-reload
-systemctl --user enable omarchyd.service omarchy-server-web.service omarchy-server-desktop.service >/dev/null
+systemctl --user enable omarchyd.service omarchy-server-web.service "${DESKTOP_UNITS[@]}" >/dev/null
 [ "$FROM_APP" = 1 ] || systemctl --user restart omarchyd.service omarchy-server-web.service
 
 systemctl --user is-active --quiet graphical-session.target && systemctl --user restart omarchy-server-desktop.service >/dev/null 2>&1 || true

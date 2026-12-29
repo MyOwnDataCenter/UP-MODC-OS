@@ -18,8 +18,8 @@ test('old addresses map to the new account; the server repo is now "server", the
 	assert.equal(movedGithubUrl('https://github.com/MyOwnDataCenter/server'), null)
 	assert.equal(movedGithubUrl('https://github.com/someone/omarchy-server'), null)
 	assert.equal(movedGithubUrl('https://gitlab.com/TouchWorkStation/omarchy-server'), null)
-	assert.equal(REPO_RAW, 'https://raw.githubusercontent.com/MyOwnDataCenter/server')
-	assert.match(INSTALL_COMMAND, /MyOwnDataCenter\/server\/main\/install\.sh/)
+	assert.equal(REPO_RAW, 'https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS')
+	assert.match(INSTALL_COMMAND, /MyOwnDataCenter\/UP-MODC-OS\/main\/install\.sh/)
 	assert.ok(isGithubAppStore('https://github.com/MyOwnDataCenter/app-store') && isGithubAppStore('https://github.com/TouchWorkStation/app-store'))
 })
 

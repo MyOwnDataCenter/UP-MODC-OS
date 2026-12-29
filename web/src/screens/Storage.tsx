@@ -560,7 +560,7 @@ function DriveSheet({d, onClose, onChanged, rpc, args}: {d: Drive | null; onClos
 							...(h?.powerOnHours != null ? ([['Powered on', poweredOnText(h.powerOnHours)]] as [string, ReactNode][]) : []),
 							...(h?.lifetimeUsed != null ? ([['Life used', `${h.lifetimeUsed}%`]] as [string, ReactNode][]) : []),
 							['Serial', d.serial ?? '–'],
-							['Used for', d.role === 'system' ? 'Omarchy (system)' : d.role === 'pool' ? `Pool “${d.pool}”` : d.role === 'blank' ? 'Nothing yet' : d.btrfs ? 'A Btrfs filesystem' : 'Existing data'],
+							['Used for', d.role === 'system' ? 'System' : d.role === 'pool' ? `Pool “${d.pool}”` : d.role === 'blank' ? 'Nothing yet' : d.btrfs ? 'A Btrfs filesystem' : 'Existing data'],
 						]}
 					/>
 					{d.kind === 'hdd' && d.role !== 'system' && (

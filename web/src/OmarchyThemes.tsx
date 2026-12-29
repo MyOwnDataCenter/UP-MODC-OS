@@ -15,13 +15,13 @@ type Colors = {background?: string | null; foreground?: string | null; accent?: 
 type Installed = {slug: string; name: string; user: boolean; current: boolean; colors: Colors; preview: boolean; job?: Job}
 type More = {slug: string; name: string; url: string; preview: string | null; job?: Job}
 type Community = More & {author: string; license?: string; about?: string; colors: Colors}
-type Themes = {available: boolean; current: string | null; installed: Installed[]; more: More[]; community?: Community[]; submit?: string; source: string}
+type Themes = {available: boolean; system?: 'up'; current: string | null; installed: Installed[]; more: More[]; community?: Community[]; submit?: string; source: string}
 
 export function OmarchySyncSwitch({value, onChange}: {value: OmarchySync; onChange: (v: OmarchySync) => void}) {
 	return (
 		<>
 			<Segmented
-				label="Omarchy theme"
+				label="Desktop theme"
 				value={value}
 				onChange={(v) => (haptic(6), onChange(v))}
 				options={[
@@ -31,8 +31,8 @@ export function OmarchySyncSwitch({value, onChange}: {value: OmarchySync; onChan
 			/>
 			<p className="footer-note pz-note">
 				{value === 'desktop'
-					? 'The app uses the Omarchy theme the desktop has on. Choosing a theme here switches the desktop too.'
-					: 'The app keeps its own Omarchy theme, just for you. Choosing one changes only the app, and the desktop keeps its own.'}
+					? 'The app uses the theme the desktop has on. Choosing a theme here switches the desktop too.'
+					: 'The app keeps its own theme, just for you. Choosing one changes only the app, and the desktop keeps its own.'}
 			</p>
 		</>
 	)
@@ -80,9 +80,9 @@ export function OmarchyThemes({owner, onSwitched, standalone}: {owner: boolean; 
 	}, [data, search])
 	const community = data?.community ?? []
 
-	if (themes.isLoading) return <div className="omb-note"><span className="spinner" /> Loading Omarchy’s themes…</div>
+	if (themes.isLoading) return <div className="omb-note"><span className="spinner" /> Loading the desktop’s themes…</div>
 	if (themes.error) return <div className="error" role="alert"><Icon name="alert" size={18} />{(themes.error as Error).message}</div>
-	if (!data?.installed.length) return <div className="omb-note">No Omarchy themes found on this server.</div>
+	if (!data?.installed.length) return <div className="omb-note">No desktop themes found on this server.</div>
 
 	return (
 		<div className="omt">
@@ -93,7 +93,7 @@ export function OmarchyThemes({owner, onSwitched, standalone}: {owner: boolean; 
 				</div>
 			)}
 			{!owner && !standalone && <p className="footer-note" style={{textAlign: 'left'}}>Only the server’s owner can change the desktop’s theme. Choose Standalone above to give the app a theme of its own.</p>}
-			<div className="omt-grid" role="radiogroup" aria-label="Omarchy themes" onKeyDown={(e) => rovingKeyDown(e, RADIO_SELECTOR)}>
+			<div className="omt-grid" role="radiogroup" aria-label="Desktop themes" onKeyDown={(e) => rovingKeyDown(e, RADIO_SELECTOR)}>
 				{data.installed.map((t) => {
 					const on = standalone ? t.slug === (standalone.slug ?? data.current) : t.current
 					const busy = (t.job && t.job.state !== 'error') || (!standalone && pending === t.slug && !t.current)
@@ -146,7 +146,7 @@ export function OmarchyThemes({owner, onSwitched, standalone}: {owner: boolean; 
 				})}
 			</div>
 
-			{owner && data.available && (
+			{owner && data.available && data.system !== 'up' && (
 				<>
 					<div className="section-head" style={{margin: '22px 0 8px'}}>
 						<h2>From the community</h2>

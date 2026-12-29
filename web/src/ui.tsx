@@ -733,7 +733,7 @@ export const THEMES = [
 	{id: 'latte', name: 'Daylight', bg: '#f2f2ef', fg: '#4c4f69', dots: ['#1e66f5', '#40a02b', '#df8e1d', '#d20f39']},
 	{id: 'linen', name: 'Linen', bg: '#f6f1e7', fg: '#4a4338', dots: ['#3d6fbf', '#3d8c3a', '#b8860b', '#c44536']},
 	{id: 'sky', name: 'Sky', bg: '#d5e3f6', fg: '#2c3d52', dots: ['#3a6fbf', '#2f8f6b', '#c4922a', '#d04555']},
-	{id: 'omarchy', name: 'Omarchy', bg: '#1a1b26', fg: '#a9b1d6', dots: ['#7aa2f7', '#9ece6a', '#e0af68', '#f7768e']},
+	{id: 'omarchy', name: 'Desktop', bg: '#1a1b26', fg: '#a9b1d6', dots: ['#7aa2f7', '#9ece6a', '#e0af68', '#f7768e']},
 ] as const
 export const ACCENTS = ['wallpaper', 'blue', 'mauve', 'teal', 'peach', 'green', 'pink'] as const
 export type ThemeId = (typeof THEMES)[number]['id']
@@ -827,6 +827,9 @@ try {
 const omarchyColorsFor = (p: Prefs) => appOmarchyColors(p, omarchyColors, ownOmarchy)
 export const appOmarchyColorsNow = (p: Prefs) => omarchyColorsFor(p)
 export const omarchyBackgroundUrl = (id?: string | null, key?: string | null) => `/api/omarchy/background/${id ?? 'current'}${!id && key ? `?v=${key}` : ''}`
+// Which system this server's own desktop is. Undefined until the server has answered.
+export const useServerDesktop = () =>
+	useQuery({queryKey: ['system.desktop'], queryFn: () => query<{id: 'up' | 'omarchy'; name: string; version: string | null}>('system.desktop'), staleTime: Infinity}).data
 export function useOmarchyThemes(enabled = true) {
 	const q = useQuery({
 		queryKey: ['omarchy-themes'],

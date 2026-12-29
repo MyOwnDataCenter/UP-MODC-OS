@@ -1,3 +1,50 @@
+# My Own Data Center for Up Linux
+
+My Own Data Center (MODC) on [Up Linux](https://github.com/calledtoconstruct/up), Joe Woolley's Arch
+Linux with X11 and i3. This repository starts from
+[MODC 1.0.1](https://github.com/MyOwnDataCenter/server) with its full history. It is where MODC is made
+to work on Up Linux, and later where the two become one operating system.
+
+**This is a test version.** Try it on a virtual machine first. For a server you rely on, use
+[MyOwnDataCenter/server](https://github.com/MyOwnDataCenter/server).
+
+## Install on Up Linux
+
+In a terminal, as your normal user (not with sudo):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash
+```
+
+If packages are missing, Up's own updater runs first and takes a snapshot. If that updates Linux itself,
+the installer asks you to restart and run it again. Then open `http://<server-ip>:7780`, or
+**Super+Space → Apps → My Own Data Center**.
+
+## What is different on Up Linux
+
+| | On Up Linux |
+| --- | --- |
+| Desktop in the browser | Shared with x11vnc on a private socket, with no network port |
+| Lock after remote viewing | i3lock |
+| Signing in to the desktop remotely | Through LightDM, once. Its saved settings are not changed |
+| Themes and wallpapers | Up's own, switched with Up's own commands. The web app follows them |
+| System updates | `up-update` |
+| Not there | Omarchy plugins, Tiny, the top-bar icon, and direct GPU streaming of the desktop |
+
+Omarchy still works from the same code. The Up parts are in `omarchyd/up-desktop.mjs`,
+`omarchyd/up-theme.mjs`, `helper/helper.mjs` (LightDM) and `install.sh` (`on_up`).
+
+## Bringing in changes from the main MODC repository
+
+```sh
+git remote add upstream https://github.com/MyOwnDataCenter/server.git
+git fetch upstream && git merge upstream/main
+```
+
+The rest of this page is MODC's own, written for Omarchy.
+
+---
+
 # My Own Data Center
 
 Turn an [Omarchy](https://omarchy.org) machine into a home server you run from any browser. Install
@@ -18,7 +65,7 @@ reach your real Omarchy desktop — from a phone, a tablet or another computer.
 On the Omarchy machine, as your normal user (not with sudo):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/server/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash
 ```
 
 The installer:
@@ -36,7 +83,7 @@ and files are kept. Logs: `journalctl --user -u omarchyd -u omarchy-server-web -
 Want ZFS pools too? A piped install only receives `--zfs` after `--` (see [Storage](#storage-and-nas)):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/server/main/install.sh | bash -s -- --zfs
+curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash -s -- --zfs
 ```
 
 To keep Software update and the App Store on local clones you sync yourself (no automatic GitHub
@@ -222,7 +269,7 @@ Ctrl, Alt and arrows.
 - Every drive with its health (SMART), and sleep timers for hard drives.
 - **Btrfs pools** (combined, mirrored or RAID 10) on blank drives, import existing Btrfs drives, add
   drives, error checks.
-- **ZFS pools** (combined, mirrored, RAID-Z1, RAID-Z2) and imports, after `curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/server/main/install.sh | bash -s -- --zfs`.
+- **ZFS pools** (combined, mirrored, RAID-Z1, RAID-Z2) and imports, after `curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash -s -- --zfs`.
 - Pools appear in Files at `~/Pools/<name>`, and can be shared over SMB.
 - Drives that hold anything are never erased: pools are only made on blank drives.
 
@@ -295,7 +342,7 @@ Remove a computer and its connector forgets your server and stops.
 To take the connector off a Linux computer or a Mac:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/server/main/connector/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/connector/install.sh | bash -s -- --uninstall
 ```
 
 On Windows, use the uninstall command shown in **Add a computer** (Windows).

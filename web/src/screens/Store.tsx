@@ -24,7 +24,7 @@ import {explainProbe, openApp} from '../openApp'
 import {Icon, hasIcon} from '../icons'
 import {rovingKeyDown, TAB_SELECTOR} from '../roving'
 import {SwitchRow} from '../containers/CreateContainerSheet'
-import {AppIcon, Field, Sheet, SheetHeader, StatusPill, appStatus, bytes, haptic, isAppBusy, useConfirm, useToast} from '../ui'
+import {AppIcon, Field, Sheet, SheetHeader, StatusPill, appStatus, bytes, haptic, isAppBusy, useConfirm, useToast, useServerDesktop} from '../ui'
 import {SearchField} from './Apps'
 import {remainingSuggestedStores, type StoreRepo} from '../storeSuggestions'
 import {isClamped} from '../textClamp'
@@ -113,6 +113,7 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 		if (storeKey !== 'all' && registry.data && !storeList.some((st) => st.key === storeKey)) setStoreKey('all')
 	}, [storeKey, storeList, registry.data])
 	const categories = useMemo(() => rankedCategories(all), [all])
+	const serverDesktop = useServerDesktop()
 	const active = effectiveCategory(category, categories, [PLUGINS])
 	const needle = searchNeedle(q)
 	const featured = useMemo(() => {
@@ -181,7 +182,7 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 			)}
 			<SearchField value={q} onChange={setQ} placeholder={oneStore ? `Search ${oneStore.name}` : 'Search apps'} />
 			<CategoryChips label="Categories">
-				{['all', ...(oneStore ? [] : [PLUGINS]), ...categories].map((c) => (
+				{['all', ...(oneStore || serverDesktop?.id === 'up' ? [] : [PLUGINS]), ...categories].map((c) => (
 					<button
 						key={c}
 						role="tab"

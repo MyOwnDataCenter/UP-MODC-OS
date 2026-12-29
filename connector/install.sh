@@ -31,7 +31,7 @@ need_value() {
 	fi
 }
 
-SOURCE="https://raw.githubusercontent.com/MyOwnDataCenter/server"
+SOURCE="https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS"
 SERVER="" CA="" TOKEN="" ALLOW="" DIAL="" UNINSTALL=0 USER_ENROLL_ONLY=0
 while [ $# -gt 0 ]; do
 	case "$1" in

@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
+import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
+import net from 'node:net'
+import os from 'node:os'
+import {join} from 'node:path'
+import {test} from 'node:test'
+
+import {createHelper, lightdmSignInConfig} from '../helper/helper.mjs'
+import {parseThemeColors} from '../omarchyd/omarchy-theme.mjs'
+import {detectUp, findXSession, lockUpDesktop, shareArgs, startUpShare} from '../omarchyd/up-desktop.mjs'
+import {createUpTheme} from '../omarchyd/up-theme.mjs'
+import {installerPackages} from '../omarchyd/updater.mjs'
+
+const temp = () => mkdtemp(join(os.tmpdir(), 'modc-up-'))
+const session = {display: ':0', authority: '/home/chris/.Xauthority'}
+const user = {name: 'chris', uid: 1000, gid: 1000, home: '/home/chris'}
+
+test('Up is recognised by its updater, and never when Omarchy is there', async () => {
+	const dir = await temp()
+	try {
+		assert.equal(await detectUp({root: dir, omarchy: null}), null)
+		await mkdir(join(dir, 'bin'))
+		await writeFile(join(dir, 'bin', 'up-update'), '')
+		await writeFile(join(dir, 'version'), '0.6.6\n')
+		assert.deepEqual(await detectUp({root: dir, omarchy: join(dir, 'none')}), {root: dir, version: '0.6.6'})
+		assert.equal(await detectUp({root: dir, omarchy: dir}), null)
+		assert.equal(await detectUp({root: null}), null)
+	} finally {
+		await rm(dir, {recursive: true, force: true})
+	}
+})
+
+test('the X session comes from the running i3, and only from this user’s', async () => {
+	const proc = await temp()
+	const uid = process.getuid()
+	try {
+		const add = async (pid, comm, environ) => {
+			await mkdir(join(proc, pid))
+			await writeFile(join(proc, pid, 'comm'), `${comm}\n`)
+			await writeFile(join(proc, pid, 'environ'), environ)
+		}
+		await add('10', 'bash', 'DISPLAY=:9\0')
+		assert.equal(await findXSession({proc, uid}), null)
+		await add('20', 'i3', 'HOME=/home/chris\0DISPLAY=:0\0')
+		assert.deepEqual(await findXSession({proc, uid}), session)
+		assert.equal(await findXSession({proc, uid: uid + 1}), null)
+		await add('30', 'i3', 'DISPLAY=evil:0 -rfbport 5900\0')
+		assert.deepEqual(await findXSession({proc, uid}), session, 'only a local display is taken')
+	} finally {
+		await rm(proc, {recursive: true, force: true})
+	}
+})
+
+test('screen sharing opens no network port', () => {
+	const args = shareArgs(session, '/run/x.sock')
+	assert.equal(args[args.indexOf('-rfbport') + 1], '0')
+	assert.equal(args[args.indexOf('-unixsock') + 1], '/run/x.sock')
+	assert.equal(args[args.indexOf('-auth') + 1], session.authority)
+})
+
+test('locking: only a running i3lock counts as locked', async () => {
+	let on = false
+	const calls = []
+	const base = {find: async () => session, locked: async () => on, wait: async () => {}}
+	const sh = async (cmd, args) => (calls.push([cmd, ...args].join(' ')), (on = calls.length === 2), {ok: true, out: '', err: ''})
+	assert.equal(await lockUpDesktop({...base, sh}), 'locked')
+	assert.equal(calls.length, 2, 'tried again after a start that locked nothing')
+	assert.match(calls[0], /--service-type=forking --setenv=DISPLAY=:0 --setenv=XAUTHORITY=\/home\/chris\/\.Xauthority \/usr\/bin\/i3lock/)
+	assert.ok(!calls.some((c) => c.includes('loginctl')))
+	on = false
+	await assert.rejects(lockUpDesktop({...base, sh: async () => ({ok: false, out: '', err: 'no keyboard'})}), /didn’t lock the screen: no keyboard/)
+	assert.equal(await lockUpDesktop({...base, find: async () => null, sh}), 'no-desktop')
+})
+
+function lightdmMachine({member = false, starts = true} = {}) {
+	const main = '[Seat:*]\nuser-session=i3-up\n'
+	const files = new Map([['/etc/lightdm/lightdm.conf', main], ['/etc/lightdm/lightdm.conf.d/50-x.conf', '[Seat:*]\nxserver-command=X -a\n'], ['/usr/share/xsessions/i3-up.desktop', '']])
+	const groups = new Set(member ? ['chris', 'autologin'] : ['chris'])
+	let signedIn = false
+	let at = null
+	const fs = {
+		readFile: async (p) => {
+			if (!files.has(p)) throw Object.assign(new Error('ENOENT'), {code: 'ENOENT'})
+			return files.get(p)
+		},
+		writeFile: async (p, t) => void files.set(p, t),
+		mkdir: async () => {},
+		readdir: async () => ['50-x.conf'],
+	}
+	const run = async (cmd, args) => {
+		if (cmd === 'rm') for (const f of args.slice(1)) files.delete(f)
+		if (cmd === 'id') return [...groups].join(' ')
+		if (cmd === 'gpasswd') args[0] === '-a' ? groups.add('autologin') : groups.delete('autologin')
+		if (cmd === 'loginctl') return args[0] === 'list-sessions' ? (signedIn ? '1 1000 chris seat0\n' : '') : 'Name=chris\nType=x11\nState=active\nClass=user\n'
+		if (cmd === 'systemctl' && args[0] === 'is-active') return args[1] === 'lightdm.service' ? 'active\n' : 'inactive\n'
+		if (cmd === 'systemctl' && args[0] === 'restart') {
+			at = {unit: args[1], once: files.get('/run/modc-sign-in/lightdm.conf'), dropin: files.get('/run/systemd/system/lightdm.service.d/zz-modc-sign-in.conf'), member: groups.has('autologin')}
+			if (!starts) throw new Error('lightdm failed')
+			signedIn = true
+		}
+		return ''
+	}
+	return {h: createHelper({user, fs, run}), files, groups, main, at: () => at}
+}
+
+test('LightDM: signs in once from /run, and leaves nothing behind', async () => {
+	for (const member of [false, true]) {
+		const m = lightdmMachine({member})
+		assert.equal(await m.h.handle('desktop-sign-in'), 'signed-in')
+		assert.equal(m.at().unit, 'lightdm.service')
+		assert.match(m.at().dropin, /ExecStart=\nExecStart=\/usr\/bin\/lightdm --config \/run\/modc-sign-in\/lightdm\.conf/)
+		assert.match(m.at().once, /xserver-command=X -a[\s\S]*user-session=i3-up[\s\S]*autologin-user=chris\n/)
+		assert.equal(m.at().member, true)
+		assert.equal(m.groups.has('autologin'), member, 'a membership that was there stays, a lent one goes')
+		assert.equal(m.files.get('/etc/lightdm/lightdm.conf'), m.main)
+		assert.ok(![...m.files.keys()].some((f) => f.startsWith('/run/')))
+	}
+})
+
+test('LightDM: a failed start still takes the one-time sign-in away', async () => {
+	const m = lightdmMachine({starts: false})
+	await assert.rejects(m.h.handle('desktop-sign-in'))
+	assert.equal(m.groups.has('autologin'), false)
+	assert.ok(![...m.files.keys()].some((f) => f.startsWith('/run/')))
+})
+
+test('LightDM: the one-time sign-in comes after every other setting', () => {
+	assert.ok(lightdmSignInConfig(['[Seat:*]\nautologin-user=other'], 'chris').trimEnd().endsWith('autologin-session=i3-up'))
+})
+
+test('themes: Up’s own, with their pictures, switched by Up’s commands', async () => {
+	const dir = await temp()
+	const [root, home] = [join(dir, 'up'), join(dir, 'home')]
+	try {
+		await mkdir(join(root, 'configs/themes'), {recursive: true})
+		await mkdir(join(root, 'configs/backgrounds/dusk/light'), {recursive: true})
+		await mkdir(join(home, '.config'), {recursive: true})
+		const toml = '[colors]\nbackground = "#101010"\nforeground = "#EEEEEE"\naccent = "#67E8F9"\nblack = "#000000"\nbright_black = "#475569"\n'
+		await writeFile(join(root, 'configs/themes/dusk.toml'), toml)
+		await writeFile(join(root, 'configs/themes/dusk-light.toml'), toml)
+		const picture = join(root, 'configs/backgrounds/dusk/light/001.jpg')
+		await writeFile(picture, 'x')
+		await writeFile(join(home, '.config/up-theme'), 'dusk\n')
+		await writeFile(join(home, '.config/up-background'), `${picture}\n`)
+		const ran = []
+		const t = createUpTheme({home, root, run: async (...call) => void ran.push(call)})
+		const all = await t.themes()
+		assert.deepEqual(all.installed.map((x) => [x.slug, x.current, x.preview]), [['dusk', true, false], ['dusk-light', false, true]])
+		assert.equal(all.system, 'up')
+		assert.equal((await t.colors()).palette.brightBlack, '#475569')
+		const listed = await t.list()
+		assert.equal(listed.groups.length, 1)
+		assert.equal(listed.current, listed.groups[0].items[0].id)
+		await t.setBackground(listed.current, 'dusk-light')
+		assert.deepEqual(ran, [['up-switch-theme', ['--theme', 'dusk-light']], ['up-select-desktop-image', ['--image', picture]]])
+		await assert.rejects(t.setTheme('../dusk'), {code: 'NOT_FOUND'})
+		await assert.rejects(t.installTheme('x'), {code: 'PRECONDITION_FAILED'})
+		assert.equal(await t.findCommand('omarchy-theme-set'), null)
+	} finally {
+		await rm(dir, {recursive: true, force: true})
+	}
+})
+
+test('the muted colour is read from Omarchy’s newer files too', () => {
+	assert.equal(parseThemeColors('background = "#1a1b26"\nmuted = "#414868"\n').palette.brightBlack, '#414868')
+})
+
+test('the updater never asks for a package only the other desktop has', async () => {
+	const packages = installerPackages(await readFile(new URL('../install.sh', import.meta.url), 'utf8'))
+	assert.ok(packages.includes('podman'))
+	assert.ok(!packages.includes('wayvnc') && !packages.includes('x11vnc'))
+})
+
+test('install.sh: on Up, Up’s updater runs without restarting the computer', async () => {
+	const dir = await temp()
+	try {
+		const script = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
+		const block = script.slice(script.indexOf('UP_UPDATE='), script.indexOf('kernel_modules()'))
+		await mkdir(join(dir, 'up/bin'), {recursive: true})
+		await writeFile(join(dir, 'up/bin/up-update'), 'echo "ran $* reboot=$UP_FINISH_REBOOT_CMD"\n')
+		const go = (root) => spawnSync('bash', ['-c', `set -eu; sudo() { "$@"; }\n${block}\necho "$screen_pkg"; if on_up; then up_system_update; fi`], {env: {PATH: '/usr/bin:/bin', UP_ROOT: root}, encoding: 'utf8'}).stdout
+		assert.equal(go(join(dir, 'up')), 'x11vnc\nran -y reboot=/usr/bin/true\n')
+		assert.equal(go(join(dir, 'none')), 'wayvnc\n')
+	} finally {
+		await rm(dir, {recursive: true, force: true})
+	}
+})
+
+const tools = ['Xvfb', 'i3', 'i3lock', 'x11vnc', 'xauth'].every((x) => spawnSync('sh', ['-c', `command -v ${x}`]).status === 0)
+test('a real i3 desktop is found, shared on a private socket, and locked', {skip: !tools && 'Xvfb, i3, i3lock, x11vnc and xauth are needed', timeout: 60_000}, async () => {
+	const dir = await temp()
+	const children = []
+	const keep = (child) => (children.push(child), child)
+	try {
+		const display = `:${90 + (process.pid % 400)}`
+		const authority = join(dir, 'auth')
+		execFileSync('xauth', ['-f', authority, 'add', display, '.', '0123456789abcdef0123456789abcdef'], {stdio: 'ignore'})
+		await writeFile(join(dir, 'i3.conf'), '# i3 config file (v4)\nfont pango:monospace 8\n')
+		keep(spawn('Xvfb', [display, '-auth', authority, '-screen', '0', '800x600x24', '-nolisten', 'tcp'], {stdio: 'ignore'}))
+		const env = {...process.env, HOME: dir, DISPLAY: display, XAUTHORITY: authority}
+		await new Promise((r) => setTimeout(r, 1000))
+		const i3 = keep(spawn('i3', ['-c', join(dir, 'i3.conf')], {env, stdio: 'ignore'}))
+		await new Promise((r) => setTimeout(r, 1000))
+		const found = await findXSession()
+		assert.deepEqual(found, {display, authority})
+
+		// systemd-run stand-in: the same command and settings, without needing a user service manager.
+		const sh = async (_cmd, args) => {
+			const at = args.findIndex((a) => a.startsWith('/usr/bin/'))
+			const extra = Object.fromEntries(args.filter((a) => a.startsWith('--setenv=')).map((a) => a.slice(9)).map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]))
+			const child = keep(spawn(args[at], args.slice(at + 1), {env: {HOME: dir, PATH: process.env.PATH, ...extra}, stdio: 'ignore'}))
+			if (!args.includes('--service-type=forking')) return {ok: true, out: '', err: ''}
+			return new Promise((resolve) => child.on('exit', (code) => resolve({ok: code === 0, out: '', err: ''})))
+		}
+		const socket = join(dir, 'vnc.sock')
+		await startUpShare({sh, session: found, socket})
+		for (let i = 0; i < 40 && !(await stat(socket).catch(() => null)); i++) await new Promise((r) => setTimeout(r, 250))
+		const hello = await new Promise((resolve, reject) => net.connect(socket).once('data', (d) => resolve(String(d))).once('error', reject))
+		assert.match(hello, /^RFB 003/)
+		const vnc = children.at(-1).pid
+		const inodes = new Set(execFileSync('sh', ['-c', `ls -l /proc/${vnc}/fd | grep -o 'socket:\\[[0-9]*' | cut -d[ -f2`], {encoding: 'utf8'}).trim().split('\n'))
+		const listening = (await readFile('/proc/net/tcp', 'utf8') + (await readFile('/proc/net/tcp6', 'utf8').catch(() => ''))).split('\n').map((l) => l.trim().split(/\s+/)).filter((f) => f[3] === '0A' && inodes.has(f[9]))
+		assert.deepEqual(listening, [], 'x11vnc listens on no network port')
+
+		assert.equal(await lockUpDesktop({sh}), 'locked')
+		assert.equal(await lockUpDesktop({sh: async () => assert.fail('already locked')}), 'locked')
+		assert.equal(i3.exitCode, null)
+	} finally {
+		// i3lock goes with its X server. Never kill it by name: that could unlock a real screen.
+		for (const child of children.reverse()) child.kill('SIGKILL')
+		await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200})
+	}
+})

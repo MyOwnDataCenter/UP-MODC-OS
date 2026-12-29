@@ -10,6 +10,10 @@
 set -u
 UNITS=(omarchyd.service omarchy-server-web.service)
 DESKTOP_UNIT=omarchy-server-desktop.service
+# Up Linux has no such unit: the server starts screen sharing when someone opens the desktop.
+UP_LINUX=0
+[ -f "${UP_ROOT:-/usr/local/share/up}/bin/up-update" ] && ! command -v omarchy >/dev/null 2>&1 && UP_LINUX=1
+[ "$UP_LINUX" = 1 ] && DESKTOP_UNIT=omarchy-server-desktop-now.service
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 PORT=$(sed -n 's/.*server\/cli\.mjs --port \([0-9]*\).*/\1/p' "$UNIT_DIR/omarchy-server-web.service" 2>/dev/null | head -1)
 PORT=${PORT:-7780}
@@ -139,6 +143,7 @@ do_uninstall() {
 			for rule in $private_rules; do for cidr in $private_nets; do sudo ufw delete allow from "$cidr" to any port "${rule%/*}" proto "${rule#*/}" >/dev/null 2>&1 || true; done; done
 			for cidr in $lan445; do sudo ufw delete allow from "$cidr" to any port 445 proto tcp >/dev/null 2>&1 || true; done
 		fi
+		if [ "$(readlink /usr/local/bin/modc 2>/dev/null)" = "$HOME/.local/bin/modc" ]; then sudo rm -f /usr/local/bin/modc || failed=1; fi
 		sudo rm -f /etc/sudoers.d/omarchy-server || failed=1
 		sudo rm -rf /usr/local/libexec/omarchy-server || failed=1
 		sudo rm -f /etc/udev/rules.d/69-omarchy-server-sleep.rules /etc/udev/rules.d/69-omarchy-server-usb.rules || failed=1
@@ -218,7 +223,7 @@ EOS
 		fi
 	fi
 
-	rm -f "$UNIT_DIR/omarchyd.service" "$UNIT_DIR/omarchy-server-web.service" "$UNIT_DIR/$DESKTOP_UNIT"
+	rm -f "$UNIT_DIR/omarchyd.service" "$UNIT_DIR/omarchy-server-web.service" "$UNIT_DIR/omarchy-server-desktop.service"
 	systemctl --user daemon-reload
 	systemctl --user reset-failed >/dev/null 2>&1
 	rm -f "$LAUNCHERS/omarchy-server.desktop" "$LAUNCHERS/omarchy-server-restart.desktop"
@@ -227,7 +232,8 @@ EOS
 	done
 
 	# Last user-level step: stopping omarchyd kills this script when it was started from the app.
-	systemctl --user disable --now "${UNITS[@]}" "$DESKTOP_UNIT" >/dev/null 2>&1
+	if [ "$UP_LINUX" = 1 ]; then systemctl --user stop "$DESKTOP_UNIT" >/dev/null 2>&1; fi
+	systemctl --user disable --now "${UNITS[@]}" omarchy-server-desktop.service >/dev/null 2>&1
 	if [ -n "$failed" ]; then exit 1; fi
 	exit 0
 }
@@ -407,6 +413,7 @@ case "$cmd" in
 			on | off) ;;
 			*) echo "Use: modc widget on|off" >&2; exit 2 ;;
 		esac
+		if [ "$UP_LINUX" = 1 ]; then echo "Up Linux's bar has no place for this icon yet. Open My Own Data Center from Super+Space → Apps, or with: modc open"; exit 1; fi
 		# Current Omarchy draws its own top bar (omarchy-shell, configured in ~/.config/omarchy/shell.json);
 		# older Omarchy used Waybar. The icon goes into whichever this desktop has.
 		SHELL_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"

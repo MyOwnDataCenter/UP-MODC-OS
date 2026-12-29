@@ -16,7 +16,7 @@ const execRun = (cmd, args, {env, timeout = CHECK_TIMEOUT_MS} = {}) =>
 const exists = (p) => access(p).then(() => true, () => false)
 const lines = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
-export function createOsInfo({release, home = os.homedir(), env = process.env, run = execRun, now = Date.now, kernel = os.release(), dirs} = {}) {
+export function createOsInfo({release, home = os.homedir(), env = process.env, run = execRun, now = Date.now, kernel = os.release(), dirs, up = null} = {}) {
 	const omarchyPath = env.OMARCHY_PATH || '/usr/share/omarchy'
 	const bins = dirs ?? [...new Set([join(omarchyPath, 'bin'), '/usr/share/omarchy/bin', join(home, '.local', 'share', 'omarchy', 'bin')])]
 	let cache = null
@@ -29,7 +29,7 @@ export function createOsInfo({release, home = os.homedir(), env = process.env, r
 	async function check() {
 		const dir = await omarchyBin()
 		const childEnv = {...env, OMARCHY_PATH: env.OMARCHY_PATH || omarchyPath, PATH: [dir, env.PATH].filter(Boolean).join(delimiter)}
-		const out = {os: release?.pretty ?? 'Linux', kernel, omarchy: null, packages: null, checkedAt: now()}
+		const out = {os: release?.pretty ?? 'Linux', kernel, omarchy: null, ...(up ? {up: {version: up.version}} : {}), packages: null, checkedAt: now()}
 		if (dir) {
 			const version = await run(join(dir, 'omarchy-version'), [], {env: childEnv})
 			const update = await run(join(dir, 'omarchy-update-available'), [], {env: childEnv})

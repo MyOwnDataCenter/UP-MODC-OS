@@ -64,6 +64,8 @@ import {createSampler} from './stats.mjs'
 import {createOsInfo} from './os-info.mjs'
 import {createPosture} from './posture.mjs'
 import {lockOmarchyDesktop} from './desktop-lock.mjs'
+import {detectUp, findXSession, lockUpDesktop, startUpShare} from './up-desktop.mjs'
+import {createUpTheme} from './up-theme.mjs'
 import {createWifi} from './wifi.mjs'
 import {liveUpdateReady} from './updateReady.mjs'
 import {createKeyboardLayout} from './keyboard-layout.mjs'
@@ -88,7 +90,7 @@ function explicitIssuerHosts(settings, security, extra) {
 	return names
 }
 
-export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, tlsDir: sharedTlsDir = null, home = os.homedir(), webPort = 7780, machineOptions = {}, containerOptions = {}, kubernetesOptions = {}, appOptions = {}, storageOptions = {}, updaterOptions = {}, pluginOptions = {}, themeOptions = {}, assistantOptions = {}, usbOptions = {}, netbootOptions = {}, backupOptions = {}, unraidOptions = {}, proxmoxOptions = {}, clusterOptions = {}, tailscaleOptions = {}, oidcOptions = {}, tinyOptions = {}, connectOptions = {}, hyprlandOptions = {}, keyboardOptions = {}, terminalTmux = process.env.NODE_TEST_CONTEXT ? null : undefined, desktopVncPort = 5900, viewerStallMs = undefined, desktopVncSocket = join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? ''}`, 'omarchy-server', 'desktop-vnc.sock')}) {
+export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, tlsDir: sharedTlsDir = null, home = os.homedir(), webPort = 7780, machineOptions = {}, containerOptions = {}, kubernetesOptions = {}, appOptions = {}, storageOptions = {}, updaterOptions = {}, pluginOptions = {}, themeOptions = {}, assistantOptions = {}, usbOptions = {}, netbootOptions = {}, backupOptions = {}, unraidOptions = {}, proxmoxOptions = {}, clusterOptions = {}, tailscaleOptions = {}, oidcOptions = {}, tinyOptions = {}, connectOptions = {}, upOptions = process.env.NODE_TEST_CONTEXT ? {root: null} : {}, hyprlandOptions = {}, keyboardOptions = {}, terminalTmux = process.env.NODE_TEST_CONTEXT ? null : undefined, desktopVncPort = 5900, viewerStallMs = undefined, desktopVncSocket = join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? ''}`, 'omarchy-server', 'desktop-vnc.sock')}) {
 	const sourceDir = localGitDir('OMARCHY_SERVER_SOURCE', process.env.OMARCHY_SERVER_SOURCE)
 	const storeDir = localGitDir('OMARCHY_SERVER_APP_STORE', process.env.OMARCHY_SERVER_APP_STORE)
 	const appDir = fileURLToPath(new URL('..', import.meta.url))
@@ -355,7 +357,8 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 		hyprSseBySession.clear()
 	}
 	const release = await system.osRelease()
-	const osInfo = createOsInfo({release})
+	const up = await detectUp(upOptions)
+	const osInfo = createOsInfo({release, up})
 	const posture = createPosture()
 	const updateReady = liveUpdateReady()
 
@@ -547,6 +550,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 		'system.getHostname': {kind: 'query', run: () => settings.hostname},
 		'system.getIpAddresses': {kind: 'query', run: () => system.ipAddresses()},
 		'system.device': {kind: 'query', run: async () => ({device: await system.deviceName(), os: release.pretty})},
+		'system.desktop': {kind: 'query', run: () => (up ? {id: 'up', name: 'Up Linux', version: up.version} : {id: 'omarchy', name: 'Omarchy', version: null})},
 		'system.osInfo': {kind: 'query', run: () => osInfo.get()},
 		'system.posture': {kind: 'query', run: (_input, {auth}) => (ownerOnly(auth, 'see this server’s security readings'), posture.get())},
 		'system.updateReady': {kind: 'query', run: (_input, {auth}) => (ownerOnly(auth, 'see whether this server is ready to update'), updateReady())},
@@ -1158,7 +1162,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 	})
 	Object.assign(procedures, hermes.procedures)
 
-	const omarchyTheme = createOmarchyTheme({home, ...themeOptions})
+	const omarchyTheme = up ? createUpTheme({home, root: up.root, ...themeOptions}) : createOmarchyTheme({home, ...themeOptions})
 	const omarchyTiny = createOmarchyTiny({home, findCommand: omarchyTheme.findCommand, ...tinyOptions})
 	const omarchyPlugins = createOmarchyPlugins({home, theme: omarchyTheme, tiny: omarchyTiny, stateFile: join(dataDir, 'omarchy-plugins.json'), scheduleFile: join(dataDir, 'omarchy-plugin-schedule.json'), ...pluginOptions})
 	const fullDisks = createFullDisks({dataDir})
@@ -1546,6 +1550,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 	)
 	async function lockDesktop() {
 		if (machineOptions.lockDesktop) return machineOptions.lockDesktop()
+		if (up) return lockUpDesktop({sh})
 		await lockOmarchyDesktop({
 			sh,
 			findCommand: omarchyTheme.findCommand,
@@ -1682,9 +1687,21 @@ WantedBy=graphical-session.target
 
 	const wifi = createWifi({sh, helper: (...a) => storage.helper(...a)})
 
+	async function upDesktopShare() {
+		if (!(await stat('/usr/bin/x11vnc').catch(() => null))) throw new RpcError('PRECONDITION_FAILED', 'Screen sharing (x11vnc) isn’t installed. Run the installer again to add it.')
+		const session = await findXSession()
+		if (!session) throw new RpcError('PRECONDITION_FAILED', 'DESKTOP_SIGNED_OUT: The desktop is at its sign-in screen, so there’s no screen to show yet.')
+		await sh('systemctl', ['--user', 'stop', 'omarchy-server-desktop-now.service'])
+		await mkdir(dirname(desktopVncSocket), {recursive: true, mode: 0o700})
+		await rm(desktopVncSocket, {force: true})
+		const started = await startUpShare({sh, session, socket: desktopVncSocket})
+		if (started.ok && (await waitFor(desktopVncPort, 10))) return true
+		throw new RpcError('BAD_GATEWAY', `The desktop’s screen sharing (x11vnc) didn’t start${started.ok ? '' : `: ${started.err.trim()}`}. Check it with: modc logs`)
+	}
 	async function desktopShare() {
 		if (machineOptions.run) return true
 		if (await desktopUp()) return true
+		if (up) return upDesktopShare()
 		if (!(await readFile('/usr/bin/wayvnc').then(() => true, () => false)))
 			throw new RpcError('PRECONDITION_FAILED', 'Screen sharing (wayvnc) isn’t installed. Run the installer again to add it.')
 		await sh('systemctl', ['--user', 'reset-failed', 'omarchy-server-desktop.service'])

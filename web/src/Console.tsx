@@ -17,7 +17,7 @@ import {RADIO_SELECTOR, rovingKeyDown, rovingTabIndex} from './roving'
 import {SCREEN_RETRY_MS, bindScreenWake, screenIntervalRetry, screenShouldRetry, screenSocketDown, screenWakeDue} from './screenWake'
 import {keysymFromEvent, setConsoleKeyHandler} from './desktop/hyprland/consoleBridge'
 import {useMenuFocus} from './focus'
-import {haptic, settleViewport, usePortalRoot, useScreenLock, useToast} from './ui'
+import {haptic, settleViewport, usePortalRoot, useScreenLock, useServerDesktop, useToast} from './ui'
 
 type RFBClass = typeof import('@novnc/novnc/lib/rfb.js').default
 const RFB: RFBClass = ((RFBModule as any).default?.default ?? (RFBModule as any).default) as RFBClass
@@ -245,6 +245,7 @@ export function Console({machine, onClose, embedded, windowId, overSheet = false
 	}, [directGpu])
 	const [mode, setModeState] = useState<Mode>(readMode)
 	const [zoomLabel, setZoomLabel] = useState(100)
+	const serverDesktop = useServerDesktop()
 	const [keyboardOpen, setKeyboardOpen] = useState(false)
 	const keyboardStays = useRef(false)
 	const keyboardSuppress = useRef(false)
@@ -802,6 +803,12 @@ export function Console({machine, onClose, embedded, windowId, overSheet = false
 			clipImage(blob).then(() => toast('Saved to the clip book'), (err: Error) => toast(err.message, true))
 		}, 'image/png')
 	}
+	const UP_COMBOS: {label: string; keys: number[]}[] = [
+		{label: 'Super + Space · Up menu', keys: [KEY.Super, 0x20]},
+		{label: 'Super + Alt + Space · apps', keys: [KEY.Super, KEY.Alt, 0x20]},
+		{label: 'Super + Enter · terminal', keys: [KEY.Super, KEY.Enter]},
+		{label: 'Super + Shift + K · all shortcuts', keys: [KEY.Super, KEY.Shift, 0x6b]},
+	]
 	const OMARCHY_COMBOS: {label: string; keys: number[]}[] = [
 		{label: 'Super + Space · app launcher', keys: [KEY.Super, 0x20]},
 		{label: 'Super + Alt + Space · Omarchy menu', keys: [KEY.Super, KEY.Alt, 0x20]},
@@ -1722,7 +1729,7 @@ export function Console({machine, onClose, embedded, windowId, overSheet = false
 								<button className="ct-scrim" aria-label="Close" onClick={() => setKeysOpen(false)} />
 								<div ref={keysMenuRef} className="ct-menu" role="menu" aria-label="Keys" tabIndex={-1}>
 									{machine.id === 'desktop' &&
-										OMARCHY_COMBOS.map((k) => (
+										(serverDesktop?.id === 'up' ? UP_COMBOS : OMARCHY_COMBOS).map((k) => (
 											<button
 												key={k.label}
 												role="menuitem"
@@ -2060,7 +2067,7 @@ function DesktopSignIn({onDone}: {onDone: () => void}) {
 			<Icon name="key" size={34} />
 			<b>The desktop is signed out</b>
 			<span>
-				The Omarchy desktop is at its sign-in screen, so there’s nothing to show yet. Sign it in from here: this also clears a lockout after too many wrong passwords.
+				The desktop is at its sign-in screen, so there’s nothing to show yet. Sign it in from here: this also clears a lockout after too many wrong passwords.
 			</span>
 			<input type="password" autoComplete="current-password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Your password" />
 			{error && <span className="desk-signin-error" role="alert">{error}</span>}

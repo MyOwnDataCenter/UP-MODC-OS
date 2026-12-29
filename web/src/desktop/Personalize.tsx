@@ -68,17 +68,17 @@ export function Personalize({tab: initial, prefs, setPrefs, embedded, onOpenThem
 								<Row
 									icon="palette"
 									color="var(--blue)"
-									label={omarchySyncOf(prefs) === 'standalone' ? 'App’s Omarchy theme' : 'Omarchy theme'}
+									label={omarchySyncOf(prefs) === 'standalone' ? 'App’s theme' : 'Desktop theme'}
 									value={(omarchySyncOf(prefs) === 'standalone' && prefs.omarchyTheme ? themeName(prefs.omarchyTheme) : omarchyTheme.data?.label) ?? undefined}
 									onClick={onOpenThemes}
 								/>
 							</div>
 							<p className="footer-note pz-note">
 								{omarchySyncOf(prefs) === 'standalone'
-									? 'Your own Omarchy theme for the app. The desktop keeps its own.'
+									? 'Your own theme for the app. The desktop keeps its own.'
 									: prefs.theme === 'omarchy'
-										? 'The app is using this Omarchy theme.'
-										: 'The one place to choose this server’s Omarchy theme. Choosing one makes the app use it.'}
+										? 'The app is using this theme.'
+										: 'The one place to choose this server’s desktop theme. Choosing one makes the app use it.'}
 							</p>
 						</>
 					)}

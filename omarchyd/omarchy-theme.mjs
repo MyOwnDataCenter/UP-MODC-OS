@@ -8,8 +8,8 @@ const require = createRequire(import.meta.url)
 const EXTRA = require('./omarchy-extra-themes.json')
 const COMMUNITY = require('./community-themes.json')
 
-const TYPES = {'.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
-const idOf = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16)
+export const IMAGE_TYPES = {'.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
+export const imageId = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16)
 const SLUG = /^[a-z0-9_][a-z0-9._+-]{0,80}$/
 
 export const themeLabel = (name) => String(name).replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -33,9 +33,20 @@ export function parseThemeColors(text) {
 	out.accent = pick('accent') ?? pick('blue', 'colors.normal') ?? pick('blue') ?? pick('color4')
 	const tone = (name, n) => pick(name, 'colors.normal') ?? pick(name) ?? pick(`color${n}`)
 	out.dots = [tone('blue', 4), tone('green', 2), tone('yellow', 3), tone('red', 1)].filter(Boolean)
-	const palette = {red: tone('red', 1), green: tone('green', 2), yellow: tone('yellow', 3), blue: tone('blue', 4), magenta: tone('magenta', 5), cyan: tone('cyan', 6), black: tone('black', 0), brightBlack: pick('black', 'colors.bright') ?? pick('color8')}
+	const palette = {red: tone('red', 1), green: tone('green', 2), yellow: tone('yellow', 3), blue: tone('blue', 4), magenta: tone('magenta', 5), cyan: tone('cyan', 6), black: tone('black', 0), brightBlack: pick('black', 'colors.bright') ?? pick('bright_black') ?? pick('muted') ?? pick('color8')}
 	if (Object.values(palette).some(Boolean)) out.palette = Object.fromEntries(Object.entries(palette).filter(([, v]) => v))
 	return out
+}
+
+export async function sendImage(path, res, cache) {
+	const type = path && IMAGE_TYPES[extname(path).toLowerCase()]
+	if (!type || !(await stat(path).then((s) => s.isFile(), () => false))) {
+		res.writeHead(404)
+		return res.end()
+	}
+	const data = await readFile(path)
+	res.writeHead(200, {'content-type': type, 'content-length': data.length, 'cache-control': cache})
+	res.end(data)
 }
 
 const exists = (p) => access(p).then(() => true, () => false)
@@ -64,7 +75,7 @@ export function createOmarchyTheme({home, run = null, env = process.env, systemS
 	}
 	const images = async (dir) =>
 		(await readdir(dir, {withFileTypes: true}).catch(() => []))
-			.filter((e) => (e.isFile() || e.isSymbolicLink()) && TYPES[extname(e.name).toLowerCase()])
+			.filter((e) => (e.isFile() || e.isSymbolicLink()) && IMAGE_TYPES[extname(e.name).toLowerCase()])
 			.map((e) => join(dir, e.name))
 			.sort()
 
@@ -105,7 +116,7 @@ export function createOmarchyTheme({home, run = null, env = process.env, systemS
 				const seen = new Set()
 				const items = []
 				for (const real of files.keys()) {
-					const id = idOf(real)
+					const id = imageId(real)
 					next.set(id, real)
 					const label = basename(real).replace(/\.[^.]+$/, '')
 					if (seen.has(label)) continue
@@ -114,9 +125,9 @@ export function createOmarchyTheme({home, run = null, env = process.env, systemS
 				}
 				return {theme: name, label: themeLabel(name), items}
 			})
-		if (currentBg && TYPES[extname(currentBg).toLowerCase()]) next.set(idOf(currentBg), currentBg)
+		if (currentBg && IMAGE_TYPES[extname(currentBg).toLowerCase()]) next.set(imageId(currentBg), currentBg)
 		index = next
-		return {theme: current, label: current ? themeLabel(current) : null, current: currentBg ? idOf(currentBg) : null, colors: await colors(), groups}
+		return {theme: current, label: current ? themeLabel(current) : null, current: currentBg ? imageId(currentBg) : null, colors: await colors(), groups}
 	}
 
 	async function colorsIn(dir) {
@@ -306,16 +317,6 @@ export function createOmarchyTheme({home, run = null, env = process.env, systemS
 		let path = null
 		if (d) path = (await exists(join(d.dir, 'preview.png'))) ? join(d.dir, 'preview.png') : ((await images(join(d.dir, 'backgrounds')))[0] ?? null)
 		return sendImage(path && (await realpath(path).catch(() => null)), res, 'public, max-age=3600')
-	}
-	async function sendImage(path, res, cache) {
-		const type = path && TYPES[extname(path).toLowerCase()]
-		if (!type || !(await stat(path).then((s) => s.isFile(), () => false))) {
-			res.writeHead(404)
-			return res.end()
-		}
-		const data = await readFile(path)
-		res.writeHead(200, {'content-type': type, 'content-length': data.length, 'cache-control': cache})
-		res.end(data)
 	}
 
 	return {list, backgrounds, serve, servePreview, colors, themes, setTheme, setBackground, installTheme, removeTheme, findCommand: bin, runCommand: omarchy, currentBackground: async () => {

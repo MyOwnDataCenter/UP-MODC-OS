@@ -432,7 +432,7 @@ export type Machine = {
 	pointerMonitors?: number
 }
 
-export const SERVER_DESKTOP: Machine = {id: 'desktop', name: 'Omarchy desktop', state: 'running'}
+export const SERVER_DESKTOP: Machine = {id: 'desktop', name: 'Server desktop', state: 'running'}
 
 export type InstallReview = {
 	requiredFolders: {id: string; name: string; note: string | null; defaultSourcePath: string; readOnly: boolean}[]

@@ -8,9 +8,9 @@ import {dirname, join} from 'node:path'
 import {RpcError} from './rpc.mjs'
 import {stoppedMessage} from './exec-error.mjs'
 
-export const REPO_RAW = 'https://raw.githubusercontent.com/MyOwnDataCenter/server'
+export const REPO_RAW = 'https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS'
 export const PRERELEASE_BRANCH = 'prerelease'
-export const INSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/server/main/install.sh | bash'
+export const INSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash'
 const shQuote = (value) => `'${String(value).replaceAll("'", `'\\''`)}'`
 export function installerPromptCommand({sourceDir, appStoreDir, port, curl}) {
 	if (!sourceDir) return curl
