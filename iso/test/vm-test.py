@@ -195,8 +195,8 @@ def guided(uefi):
         vm.shot(f"{name}-menu")
         vm.pump(75)
         vm.shot(f"{name}-first-question")
-        # drive, boot mode, layout, yes, computer name, region, city, name, full name, passwords twice, SSH key
-        for answer in ["", "", "1", "yes", "modcbox", "2", "1", USER, "Casey Test", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
+        # drive, boot mode, layout, yes, computer name, region, city, name, full name, keyboard, language, passwords twice, SSH key
+        for answer in ["", "", "1", "yes", "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
             keys(vm, answer + "\n")
             vm.pump(3)
         vm.shot(f"{name}-answered")
