@@ -364,7 +364,10 @@ rule="$USER ALL=(root) NOPASSWD: /usr/local/libexec/omarchy-server/helper.mjs"
 tmp=$(mktemp)
 printf '%s\n' "$rule" >"$tmp"
 if sudo visudo -cf "$tmp" >/dev/null; then
-	sudo install -o root -g root -m 0440 "$tmp" /etc/sudoers.d/omarchy-server
+	# sudo reads these files by name and the last match wins. Up has a "wheel" file that asks for a
+	# password, so this rule has to come after it.
+	sudo install -o root -g root -m 0440 "$tmp" /etc/sudoers.d/zz-omarchy-server
+	sudo rm -f /etc/sudoers.d/omarchy-server
 else
 	say "Skipped the sudoers rule (it didn't validate); storage management will be unavailable."
 fi

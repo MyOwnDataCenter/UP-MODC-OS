@@ -171,14 +171,14 @@ if [ "$UNINSTALL" = 1 ]; then
 	remove_data_dir
 	rm -rf "$CONF" "${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-connector"
 	if [ "$OPENRC" = 1 ]; then
-		if ! sudo rm -f /etc/init.d/omarchy-connector /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules; then
+		if ! sudo rm -f /etc/init.d/omarchy-connector /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/sudoers.d/zz-omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules; then
 			warn "The helper, its sudoers rule, the init script and the sleep udev rule could not be removed. Run this yourself:"
-			printf '  sudo rm -f /etc/init.d/omarchy-connector /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules\n' >&2
+			printf '  sudo rm -f /etc/init.d/omarchy-connector /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/sudoers.d/zz-omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules\n' >&2
 			exit 1
 		fi
-	elif ! sudo rm -f /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules; then
+	elif ! sudo rm -f /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/sudoers.d/zz-omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules; then
 		warn "The helper, its sudoers rule and the sleep udev rule could not be removed. Run this yourself:"
-		printf '  sudo rm -f /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules\n' >&2
+		printf '  sudo rm -f /usr/local/libexec/omarchy-connector/helper.py /etc/sudoers.d/omarchy-connector /etc/sudoers.d/zz-omarchy-connector /etc/udev/rules.d/69-omarchy-connector-sleep.rules\n' >&2
 		printf '  sudo udevadm control --reload\n' >&2
 		exit 1
 	fi
@@ -470,10 +470,12 @@ if { has storage || { has containers && [ "$MAC" != 1 ]; }; } && [ "$USER_ENROLL
 	python_ok "$tmp.helper.py" || die "The downloaded storage helper didn't check out."
 	as_root install -D -m 755 "$tmp.helper.py" /usr/local/libexec/omarchy-connector/helper.py || need_password "This computer needs a password to finish installing."
 	rm -f "$tmp.helper.py"
-	as_root tee /etc/sudoers.d/omarchy-connector >/dev/null <<EOF || need_password "This computer needs a password to finish installing."
+	# The last matching file wins, and some systems (Up Linux) have a "wheel" file that asks for a password.
+	as_root tee /etc/sudoers.d/zz-omarchy-connector >/dev/null <<EOF || need_password "This computer needs a password to finish installing."
 ${USER} ALL=(root) NOPASSWD: /usr/local/libexec/omarchy-connector/helper.py
 EOF
-	as_root chmod 440 /etc/sudoers.d/omarchy-connector || need_password "This computer needs a password to finish installing."
+	as_root chmod 440 /etc/sudoers.d/zz-omarchy-connector || need_password "This computer needs a password to finish installing."
+	as_root rm -f /etc/sudoers.d/omarchy-connector || true
 fi
 
 if has vms && [ "$USER_ENROLL_ONLY" != 1 ] && [ "$MAC" != 1 ]; then

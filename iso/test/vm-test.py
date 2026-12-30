@@ -166,21 +166,48 @@ def as_user(cmd):
     return f"cd /; runuser -u {USER} -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 HOME=/home/{USER} sh -c {json.dumps(cmd)}"
 
 
-def menus():
-    """The ISO starts by itself on UEFI and on older BIOS computers, up to the first question."""
-    for uefi in (True, False):
-        name = "guided-uefi" if uefi else "guided-bios"
-        shutil.copy(VARS, WORK / "vars.fd")
-        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(WORK / "empty.qcow2"), "40G"], check=True)
-        vm = VM(name, ["-cdrom", str(ISO), "-drive", f"file={WORK / 'empty.qcow2'},if=virtio", "-boot", "d"], uefi=uefi)
-        try:
-            vm.pump(12)
-            vm.shot(f"{name}-menu")
-            vm.pump(130)
-            vm.shot(name)
-        finally:
-            vm.p.kill()
-            vm.p.wait()
+def keys(vm, text):
+    """Types on the virtual keyboard, like a person at the computer."""
+    names = {" ": "spc", "-": "minus", "/": "slash", ".": "dot", "\n": "ret"}
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(str(vm.mon))
+        for c in text:
+            s.sendall(f"sendkey {'shift-' + c.lower() if c.isupper() else names.get(c, c)}\n".encode())
+            time.sleep(0.12)
+        time.sleep(0.5)
+
+
+def guided(uefi):
+    """The whole way a person goes: start from the ISO, answer Up's questions, restart, use it."""
+    name = "guided-uefi" if uefi else "guided-bios"
+    kind = "a new computer (UEFI)" if uefi else "an older computer (BIOS)"
+    step(f"The guided installer on {kind}")
+    shutil.copy(VARS, WORK / "vars.fd")
+    disk = WORK / f"{name}.qcow2"
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(disk), "60G"], check=True)
+    vm = VM(name, ["-drive", f"file={disk},if=none,id=d,cache=unsafe", "-device", "virtio-blk-pci,drive=d,bootindex=1",
+                   "-drive", f"file={ISO},if=none,id=c,media=cdrom,readonly=on", "-device", "ide-cd,drive=c,bootindex=2"], uefi=uefi)
+    try:
+        vm.pump(12)
+        vm.shot(f"{name}-menu")
+        vm.pump(75)
+        vm.shot(f"{name}-first-question")
+        # drive, boot mode, layout, yes, computer name, region, city, name, full name, passwords twice, SSH key
+        for answer in ["", "", "1", "yes", "modcbox", "2", "1", USER, "Casey Test", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
+            keys(vm, answer + "\n")
+            vm.pump(3)
+        vm.shot(f"{name}-answered")
+        # The installer reads this when it is done and asks what to do.
+        keys(vm, "reboot\n")
+        web, t = Web(), time.time()
+        up = until(web.up, 1500, 5)
+        vm.shot(f"{name}-installed")
+        check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the last answer")
+        s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
+        check(f"Signing in with the name and password typed there, on {kind}", s == 200, "" if s == 200 else b)
+    finally:
+        vm.off()
+        disk.unlink(missing_ok=True)
 
 
 def install():
@@ -269,7 +296,8 @@ def use():
     check("The temporary sudo rule is gone", ssh("ls /etc/sudoers.d; test ! -e /etc/sudoers.d/zz-up-modc-setup && echo gone").endswith("gone"))
     check("sudo asks the owner for a password", "password" in ssh(f"runuser -u {USER} -- sudo -n true"))
     check("Updates come from GitHub", ssh(as_user("git -C ~/.local/share/omarchy-server/app remote get-url origin")) == "https://github.com/MyOwnDataCenter/UP-MODC-OS.git")
-    dirt = ssh("git -c safe.directory='*' -C /usr/local/share/up status --porcelain")
+    # Up itself leaves its hidden files (.github, .gitignore) behind when it installs.
+    dirt = ssh("git -c safe.directory='*' -C /usr/local/share/up status --porcelain | grep -v '^ *D \\.' ; true")
     check("Up's own files are unchanged", dirt == "", dirt[:300])
     where = ssh(f"grep -rlaF '{PASSWORD}' /var/log /root /etc /var/lib/up-modc 2>/dev/null; true")
     check("The password is not in the install logs", where == "", where)
@@ -282,15 +310,20 @@ def use():
     vm.shot("app-window")
     s, b = web.do("system.desktopShare")
     check("Remote desktop starts", s == 200 and ssh("test -S /run/user/1000/omarchy-server/desktop-vnc.sock", ok=True), "" if s == 200 else b)
-    check("Remote desktop opens no network port", ":59" not in ssh("ss -Hltn"))
+    check("Remote desktop opens no network port", not re.search(r":59\d\d\s", ports := ssh("ss -Hltnp | awk '{print $4, $6}'") + " "), "" if not re.search(r":59\d\d\s", ports) else ports)
 
-    wallpaper = ssh(f"cat /home/{USER}/.config/up-background")
+    check("The storage helper works", isinstance(web.get("storage.disks"), (list, dict)) and "_error" not in web.get("storage.disks"), str(web.get("storage.disks"))[:200])
+    # On a new Up nobody has picked a wallpaper, so none is saved yet.
+    wallpaper = ssh(as_user("/usr/local/share/up/bin/up-select-desktop-image --list | head -1"))
     themes = (web.get("omarchy.themes") or {}).get("installed") or []
     check("Omarchy's 24 colour themes are in Up's list", len(themes) == 48, len(themes))
     s, b = web.do("omarchy.setTheme", {"slug": "tokyo-night"})
     until(lambda: ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night", 60)
     time.sleep(12)
     check("Switching to one keeps the wallpaper", ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night" and ssh(f"cat /home/{USER}/.config/up-background") == wallpaper, f"{b} {wallpaper}")
+    check("Up's bar is still there after the switch", ssh("pgrep -c -x upquick") != "0")
+    ssh(as_user("i3-msg workspace 2"))
+    time.sleep(3)
     vm.shot("tokyo-night")
     # What up-update does to Up's folder.
     left = ssh("cd /usr/local/share/up && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; git fetch -q --prune origin; git reset -q --hard origin/main && git clean -fdq; ls configs/themes/*.toml | wc -l; git status --porcelain | wc -l")
@@ -353,7 +386,9 @@ if not (WORK / "key").exists():
 try:
     if install():
         use()
-    menus()
+    (WORK / "disk.qcow2").unlink(missing_ok=True)
+    guided(uefi=True)
+    guided(uefi=False)
 except Exception as e:
     import traceback
     traceback.print_exc()

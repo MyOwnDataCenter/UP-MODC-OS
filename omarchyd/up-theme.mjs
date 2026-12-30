@@ -97,10 +97,12 @@ export function createUpTheme({home, root = UP_ROOT, run = null}) {
 			},
 		)
 	}
+	// Until someone picks a wallpaper Up saves none, and shows the first one it finds for the theme.
+	const firstPicture = async () => String((await command('up-select-desktop-image', ['--list']).catch(() => '')) ?? '').split('\n')[0].trim() || null
 	// A theme with colours only keeps the wallpaper that is there. Up's command always sets one.
 	const switchTo = (slug) =>
 		next(async () => {
-			const keep = (await pictures(slug)).length ? null : await currentBackground()
+			const keep = (await pictures(slug)).length ? null : ((await currentBackground()) ?? (await firstPicture()))
 			await command('up-switch-theme', ['--theme', slug])
 			if (keep) await command('up-select-desktop-image', ['--image', keep])
 		})

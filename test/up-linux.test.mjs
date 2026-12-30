@@ -163,6 +163,13 @@ test('themes: Up’s own, with their pictures, switched by Up’s commands', asy
 		await t.setTheme('dusk')
 		for (let i = 0; i < 100 && ran.length < 2; i++) await new Promise((r) => setTimeout(r, 10))
 		assert.deepEqual(ran, [['up-switch-theme', ['--theme', 'dusk']], ['up-select-desktop-image', ['--image', picture]]])
+		// Nobody picked a wallpaper yet: the one Up shows is the first it lists.
+		await rm(join(home, '.config/up-background'))
+		ran.length = 0
+		const fresh = createUpTheme({home, root, run: async (...call) => (ran.push(call), call[1][0] === '--list' ? '/pictures/first.jpg\n/pictures/second.jpg\n' : '')})
+		await fresh.setTheme('dusk')
+		for (let i = 0; i < 100 && ran.length < 3; i++) await new Promise((r) => setTimeout(r, 10))
+		assert.deepEqual(ran.at(-1), ['up-select-desktop-image', ['--image', '/pictures/first.jpg']])
 		await assert.rejects(t.installTheme('x'), {code: 'PRECONDITION_FAILED'})
 		assert.equal(await t.findCommand('omarchy-theme-set'), null)
 	} finally {

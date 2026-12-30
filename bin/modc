@@ -145,7 +145,7 @@ do_uninstall() {
 			for cidr in $lan445; do sudo ufw delete allow from "$cidr" to any port 445 proto tcp >/dev/null 2>&1 || true; done
 		fi
 		if [ "$(readlink /usr/local/bin/modc 2>/dev/null)" = "$HOME/.local/bin/modc" ]; then sudo rm -f /usr/local/bin/modc || failed=1; fi
-		sudo rm -f /etc/sudoers.d/omarchy-server || failed=1
+		sudo rm -f /etc/sudoers.d/omarchy-server /etc/sudoers.d/zz-omarchy-server || failed=1
 		sudo rm -rf /usr/local/libexec/omarchy-server || failed=1
 		sudo rm -f /etc/udev/rules.d/69-omarchy-server-sleep.rules /etc/udev/rules.d/69-omarchy-server-usb.rules || failed=1
 		sudo udevadm control --reload >/dev/null 2>&1 || true
@@ -202,7 +202,7 @@ EOS
 	[ "$UP_LINUX" = 1 ] && echo "Omarchy's colour themes also stay in Up's theme list."
 	if [ -n "$failed" ]; then
 		printf '\nThe steps that need sudo could not be done here. Run these yourself:\n'
-		printf '  sudo rm -f /etc/sudoers.d/omarchy-server\n'
+		printf '  sudo rm -f /etc/sudoers.d/omarchy-server /etc/sudoers.d/zz-omarchy-server\n'
 		printf '  sudo rm -rf /usr/local/libexec/omarchy-server\n'
 		printf '  sudo rm -f /etc/udev/rules.d/69-omarchy-server-sleep.rules /etc/udev/rules.d/69-omarchy-server-usb.rules\n'
 		printf '  sudo udevadm control --reload\n'
