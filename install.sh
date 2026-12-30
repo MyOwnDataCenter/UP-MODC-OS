@@ -114,6 +114,31 @@ if ! command -v pacman >/dev/null; then
 fi
 command -v systemctl >/dev/null || die "systemd is required."
 
+# A terminal opened through MODC's connector can never use sudo: the connector's service has
+# NoNewPrivileges, and everything started from it keeps that. A user unit of its own does not, so the
+# installer moves there, on this same terminal. sudo still asks for the password.
+no_new_privileges() { [ "$(sed -n 's/^NoNewPrivs:[[:space:]]*//p' "${MODC_PROC_STATUS:-/proc/self/status}" 2>/dev/null)" = 1 ]; }
+move_out_of_connector() {
+	local script how=--pipe name code=0 pass=()
+	[ "${MODC_MOVED:-0}" != 1 ] && command -v systemd-run >/dev/null ||
+		die "sudo is blocked in this terminal. Open a terminal on the computer itself, or use ssh, and run this again."
+	say "This terminal can't use sudo, so the installer continues in one that can"
+	script=$(mktemp)
+	if [ -f "${BASH_SOURCE[0]:-}" ]; then
+		cat "${BASH_SOURCE[0]}" >"$script"
+	else
+		curl -fsSL "https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/$BRANCH/install.sh" >"$script" || die "Couldn't download the installer again."
+	fi
+	if [ -t 0 ] && [ -t 1 ]; then how=--pty; fi
+	for name in $(compgen -e); do
+		case "$name" in OMARCHY_SERVER_* | UP_ROOT | PATH | LANG | XDG_DATA_HOME | XDG_CONFIG_HOME) pass+=("--setenv=$name=${!name}") ;; esac
+	done
+	systemd-run --user --quiet --wait --collect "$how" --same-dir --setenv=MODC_MOVED=1 "${pass[@]}" bash "$script" "$@" || code=$?
+	rm -f "$script"
+	exit "$code"
+}
+if [ "$LIST_PACKAGES" != 1 ] && [ "$FROM_APP" != 1 ] && no_new_privileges; then move_out_of_connector "$@"; fi
+
 # Up Linux: Arch with X11, i3 and LightDM. Its screen is shared with x11vnc; Omarchy's with wayvnc.
 UP_UPDATE="${UP_ROOT:-/usr/local/share/up}/bin/up-update"
 on_up() { [ -f "$UP_UPDATE" ] && ! command -v omarchy >/dev/null 2>&1; }
@@ -180,9 +205,22 @@ if [ ${#need[@]} -gt 0 ] || ! samba_in_step; then
 		say "Up Linux takes a snapshot first, so this can take a while"
 		had_modules=0
 		if kernel_modules; then had_modules=1; fi
-		up_system_update || die "The system update didn't finish. Run 'up-update' (or Super+Space → Update), then run this installer again."
-		replace_lts_node
-		[ ${#need[@]} -eq 0 ] || sudo pacman -S --needed --noconfirm "${need[@]}"
+		update_log=$(mktemp)
+		if up_system_update 2>&1 | tee "$update_log"; then
+			replace_lts_node
+			[ ${#need[@]} -eq 0 ] || sudo pacman -S --needed --noconfirm "${need[@]}"
+		elif grep -q '^Snapshot failed' "$update_log"; then
+			rm -f "$update_log"
+			die "Up couldn't make its snapshot, so nothing was installed. The reason is above; a full drive is the usual one. Fix that, then run this installer again."
+		elif ! sudo -v; then
+			rm -f "$update_log"
+			die "sudo didn't accept the password, so nothing was installed. Run this installer again."
+		else
+			say "Up's updater stopped before its end (see above). Your system is still usable; going on with MODC's own packages"
+			replace_lts_node
+			sudo pacman -Syu --needed --noconfirm "${need[@]}" || die "The packages couldn't be installed (see above). Run 'up-update', then run this installer again."
+		fi
+		rm -f "$update_log"
 		if [ "$had_modules" = 1 ] && ! kernel_modules; then
 			say "Linux itself was updated. Restart this computer, then run this installer again to finish."
 			exit 0

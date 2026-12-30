@@ -12,6 +12,7 @@ export const CHANGELOG: Release[] = [
 		fixed: [
 			'On Up Linux, sharing the desktop no longer opens port 5900 on IPv6. Up’s firewall was already blocking it.',
 			'On Up Linux, drives, shares and signing in to the desktop from the browser work. They said the storage tools were not set up. A joined computer running Up has the same fix after its connector is installed again.',
+			'The one-line install works from a terminal opened through the connector, where sudo is blocked, and goes on if Up’s own updater stops early.',
 			'On Up Linux, the bar stays when you switch themes here.',
 			'Software update asks you to run the installer again once, to finish these changes.',
 		],

@@ -293,6 +293,35 @@ test('install.sh: on Up, Up’s updater runs without restarting the computer', a
 	}
 })
 
+test('install.sh: a terminal that blocks sudo is left for one that does not, once', async () => {
+	const dir = await temp()
+	try {
+		const bin = join(dir, 'bin')
+		await mkdir(bin)
+		await writeFile(join(dir, 'status'), 'Name:\tbash\nNoNewPrivs:\t1\n')
+		const stub = (name, body) => writeFile(join(bin, name), `#!/bin/bash\n${body}\n`, {mode: 0o755})
+		await stub('pacman', 'exit 0')
+		await stub('systemctl', 'exit 0')
+		await stub('id', 'echo 1000')
+		await stub('systemd-run', `printf '%s\\n' "$@" >${dir}/ran; exit 7`)
+		await stub('curl', 'echo "# downloaded"')
+		const script = new URL('../install.sh', import.meta.url).pathname
+		const env = {HOME: dir, PATH: `${bin}:/usr/bin:/bin`, MODC_PROC_STATUS: join(dir, 'status'), OMARCHY_SERVER_PORT: '7790'}
+		for (const command of [`bash ${script} --private`, `cat ${script} | bash -s -- --private`]) {
+			const r = spawnSync('bash', ['-c', command], {env, encoding: 'utf8', timeout: 20_000, detached: true})
+			assert.equal(r.status, 7, r.stderr)
+			const ran = (await readFile(join(dir, 'ran'), 'utf8')).trim().split('\n')
+			assert.ok(ran.includes('--user') && ran.includes('--wait') && ran.includes('--setenv=OMARCHY_SERVER_PORT=7790'))
+			assert.equal(ran.at(-1), '--private')
+		}
+		const again = spawnSync('bash', [script], {env: {...env, MODC_MOVED: '1'}, encoding: 'utf8', timeout: 20_000, detached: true})
+		assert.equal(again.status, 1)
+		assert.match(again.stderr, /sudo is blocked in this terminal/)
+	} finally {
+		await rm(dir, {recursive: true, force: true})
+	}
+})
+
 const tools = ['Xvfb', 'i3', 'i3lock', 'x11vnc', 'xauth'].every((x) => spawnSync('sh', ['-c', `command -v ${x}`]).status === 0)
 test('a real i3 desktop is found, shared on a private socket, and locked', {skip: !tools && 'Xvfb, i3, i3lock, x11vnc and xauth are needed', timeout: 60_000}, async () => {
 	const dir = await temp()

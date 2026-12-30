@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Installs the ISO on an empty virtual disk, starts that disk, and uses the server from outside.
 
-    vm-test.py up-modc-server.iso WORKDIR
+    vm-test.py up-modc-server.iso WORKDIR             the ISO, all of it
+    vm-test.py up-modc-server.iso WORKDIR --existing  only Up from the ISO, then the one-line MODC install,
+                                                      typed in a terminal like the one MODC's connector opens
 
 Needs KVM, qemu-system-x86_64, OVMF, xorriso and ssh. Nothing on this computer is changed.
 Leaves WORKDIR/report.md, screenshots (*.png) and logs.
@@ -27,6 +29,7 @@ SSH, WEB = 22022, 17780
 CODE = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd"]) if p.exists())
 VARS = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"]) if p.exists())
 APPS = ["uptime-kuma", "syncthing"]
+EXISTING = "--existing" in sys.argv[3:]
 results = []
 
 
@@ -231,6 +234,8 @@ def install():
                        username=USER, fullname="Casey Test", password=PASSWORD, nvidia_drivers="no", ssh_setup="no")
         for k, v in answers.items():
             vm.send(f"echo '{k}={v}' >>/tmp/answers")
+        if EXISTING:
+            vm.send("rm -rf /usr/local/share/up-modc/up/up-modc /usr/local/share/up-modc/up/migrations/900-modc.sh")
         vm.send("up-modc-install --answers /tmp/answers; echo INSTALLER_EXIT=$?")
         got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 5400)
         if not check("Up installs from the ISO", got.endswith("OK")):
@@ -380,15 +385,83 @@ def use():
     vm.off()
 
 
+def type_install():
+    """`curl | bash` as the owner, where sudo is blocked. Answers what it asks. Returns what it printed."""
+    import pexpect
+    line = "curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash"
+    inside = f"systemd-run --user --quiet --pty --wait --collect -p NoNewPrivileges=yes bash -c '{line}'"
+    remote = f"cd /home/{USER}; runuser -u {USER} -- env HOME=/home/{USER} USER={USER} LOGNAME={USER} XDG_RUNTIME_DIR=/run/user/1000 {inside}"
+    p = pexpect.spawn("ssh", ["-tt", "-i", str(WORK / "key"), "-p", str(SSH), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                              "-o", "ServerAliveInterval=20", "root@127.0.0.1", remote], encoding="utf-8", codec_errors="replace", timeout=2400, dimensions=(40, 120))
+    p.logfile_read = open(WORK / "one-line-install.log", "a")
+    said = ""
+    while True:
+        i = p.expect([r"\[sudo\][^\n]*: ?$", r"Password for [^\n]*: ?$", r"Again: ?$", r"[Nn]ame[^\n]*: ?$", r"\[y/N\] ?$", pexpect.EOF, pexpect.TIMEOUT])
+        said += (p.before or "") + (p.after if isinstance(p.after, str) else "")
+        if i >= 5:
+            break
+        time.sleep(0.5)
+        p.sendline([PASSWORD, PASSWORD, PASSWORD, USER, "n"][i])
+    p.close()
+    return p.exitstatus, said
+
+
+def existing():
+    step("A computer that already runs Up")
+    vm, up = start("existing")
+    if not check("Up starts", up):
+        return
+    try:
+        check("MODC is not there yet", not ssh(f"test -e /home/{USER}/.local/share/omarchy-server", ok=True))
+        print("Up", ssh("cat /usr/local/share/up/version"))
+        until(lambda: ssh("test -S /run/user/1000/bus", ok=True), 120)
+        for turn in range(2):
+            code, said = type_install()
+            print(said[-9000:])
+            if "Restart this computer, then run this installer again" not in said:
+                break
+            print("Linux was updated: restarting, as it asks")
+            vm.off()
+            vm, up = start("existing-2")
+            until(lambda: ssh("test -S /run/user/1000/bus", ok=True), 120)
+        check("It leaves the terminal that blocks sudo", "continues in one that can" in said)
+        check("The one-line install finishes", code == 0 and "My Own Data Center is running" in said, f"exit {code}")
+        check("Up's updater went through", "Up's updater stopped before its end" not in said)
+        print("Up", ssh("cat /usr/local/share/up/version"))
+        web = Web()
+        check("The web server answers from the network", until(web.up, 60))
+        s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
+        check("Signing in", s == 200, "" if s == 200 else b)
+        disks = web.get("storage.disks")
+        check("The storage helper works", isinstance(disks, list), str(disks)[:200])
+        s, b = web.do("system.desktopShare")
+        check("Remote desktop starts", s == 200, "" if s == 200 else b)
+        s, b = web.do("apps.install", {"appId": "uptime-kuma"}, 900)
+        check("An app installs and runs", s == 200 and until(lambda: any(a["id"] == "uptime-kuma" and a["state"] == "running" for a in (web.get("apps.list") or []) if isinstance(a, dict)), 600, 5), "" if s == 200 else b)
+        code, said = type_install()
+        check("Running the same line again is fine", code == 0 and "My Own Data Center is running" in said, said[-300:])
+        vm.off()
+        vm, up = start("existing-restarted")
+        check("MODC is back after a restart", up and until(web.up, 90))
+    finally:
+        vm.off()
+
+
 WORK.mkdir(parents=True, exist_ok=True)
 if not (WORK / "key").exists():
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(WORK / "key")], check=True)
 try:
+    if EXISTING:
+        if install():
+            existing()
+        raise SystemExit
     if install():
         use()
     (WORK / "disk.qcow2").unlink(missing_ok=True)
     guided(uefi=True)
     guided(uefi=False)
+except SystemExit:
+    pass
 except Exception as e:
     import traceback
     traceback.print_exc()

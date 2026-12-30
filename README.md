@@ -32,7 +32,7 @@ signing in to the desktop from the browser.
 
 ## Install on a computer that already has Up Linux
 
-In a terminal, as your normal user (not with sudo):
+In a terminal, as your normal user (not with sudo). A terminal opened through MODC's connector works too:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash

@@ -6,6 +6,11 @@ on:
       run:
         description: Try the ISO from this earlier run instead of building a new one (its number)
         required: false
+      only:
+        description: What to try
+        type: choice
+        options: [everything, one-line install on Up]
+        default: everything
   push:
     branches: [main]
     paths: ['iso/**', '!iso/test/**', 'install.sh']
@@ -60,10 +65,13 @@ jobs:
       - name: Get a virtual machine
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf xorriso imagemagick
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf xorriso imagemagick python3-pexpect
           sudo chmod 666 /dev/kvm
           df -h . /mnt
+      - name: The one-line install on a computer that has Up
+        run: python3 -u iso/test/vm-test.py release/up-modc-server.iso "$RUNNER_TEMP/vm" --existing
       - name: Install, start and use it
+        if: ${{ !cancelled() && inputs.only != 'one-line install on Up' }}
         run: python3 -u iso/test/vm-test.py release/up-modc-server.iso "$RUNNER_TEMP/vm"
       - name: Show the result
         if: always()
