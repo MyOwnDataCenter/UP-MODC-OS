@@ -1,0 +1,61 @@
+# Ristretto: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Ristretto"
+
+[colors]
+background = "#2C2525"
+foreground = "#E6D9DB"
+accent = "#F38D70"
+urgent = "#FD6883"
+alternate = "#3D2F2A"
+hover = "#403E41"
+active = "#F38D70"
+black = "#2C2525"
+red = "#FD6883"
+green = "#ADDA78"
+yellow = "#F9CC6C"
+blue = "#F38D70"
+magenta = "#A8A9EB"
+cyan = "#85DACC"
+white = "#E6D9DB"
+bright_black = "#72696A"
+bright_red = "#FF8297"
+bright_green = "#C8E292"
+bright_yellow = "#FCD675"
+bright_blue = "#F8A788"
+bright_magenta = "#BEBFFD"
+bright_cyan = "#9BF1E1"
+bright_white = "#E6D9DB"
+
+[i3]
+bg = "#2C2525"
+fg = "#E6D9DB"
+accent = "#F38D70"
+urgent = "#FD6883"
+
+[alacritty]
+primary_bg = "#2C2525"
+primary_fg = "#E6D9DB"
+cursor = "#F38D70"
+
+[rofi]
+background = "#2C2525"
+foreground = "#E6D9DB"
+selected = "#F38D70"
+urgent = "#FD6883"
+alternate = "#3D2F2A"
+hover = "#403E41"
+active = "#F38D70"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Ristretto"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

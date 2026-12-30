@@ -1,0 +1,61 @@
+# Vantablack: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Vantablack"
+
+[colors]
+background = "#000000"
+foreground = "#FFFFFF"
+accent = "#8D8D8D"
+urgent = "#A4A4A4"
+alternate = "#1A1A1A"
+hover = "#1A1A1A"
+active = "#8D8D8D"
+black = "#000000"
+red = "#A4A4A4"
+green = "#B6B6B6"
+yellow = "#CECECE"
+blue = "#8D8D8D"
+magenta = "#9B9B9B"
+cyan = "#B0B0B0"
+white = "#FFFFFF"
+bright_black = "#7A7A7A"
+bright_red = "#A4A4A4"
+bright_green = "#B6B6B6"
+bright_yellow = "#CECECE"
+bright_blue = "#8D8D8D"
+bright_magenta = "#9B9B9B"
+bright_cyan = "#B0B0B0"
+bright_white = "#FFFFFF"
+
+[i3]
+bg = "#000000"
+fg = "#FFFFFF"
+accent = "#8D8D8D"
+urgent = "#A4A4A4"
+
+[alacritty]
+primary_bg = "#000000"
+primary_fg = "#FFFFFF"
+cursor = "#8D8D8D"
+
+[rofi]
+background = "#000000"
+foreground = "#FFFFFF"
+selected = "#8D8D8D"
+urgent = "#A4A4A4"
+alternate = "#1A1A1A"
+hover = "#1A1A1A"
+active = "#8D8D8D"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Vantablack"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

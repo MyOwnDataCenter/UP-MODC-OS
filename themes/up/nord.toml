@@ -1,0 +1,61 @@
+# Nord: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Nord"
+
+[colors]
+background = "#2E3440"
+foreground = "#D8DEE9"
+accent = "#81A1C1"
+urgent = "#BF616A"
+alternate = "#3B4252"
+hover = "#434C5E"
+active = "#81A1C1"
+black = "#2E3440"
+red = "#BF616A"
+green = "#A3BE8C"
+yellow = "#EBCB8B"
+blue = "#81A1C1"
+magenta = "#B48EAD"
+cyan = "#88C0D0"
+white = "#D8DEE9"
+bright_black = "#4C566A"
+bright_red = "#BF616A"
+bright_green = "#A3BE8C"
+bright_yellow = "#EBCB8B"
+bright_blue = "#81A1C1"
+bright_magenta = "#B48EAD"
+bright_cyan = "#8FBCBB"
+bright_white = "#D8DEE9"
+
+[i3]
+bg = "#2E3440"
+fg = "#D8DEE9"
+accent = "#81A1C1"
+urgent = "#BF616A"
+
+[alacritty]
+primary_bg = "#2E3440"
+primary_fg = "#D8DEE9"
+cursor = "#81A1C1"
+
+[rofi]
+background = "#2E3440"
+foreground = "#D8DEE9"
+selected = "#81A1C1"
+urgent = "#BF616A"
+alternate = "#3B4252"
+hover = "#434C5E"
+active = "#81A1C1"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Nord"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

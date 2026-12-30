@@ -1,0 +1,61 @@
+# Starship: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Starship"
+
+[colors]
+background = "#1C1C1E"
+foreground = "#F5F5F7"
+accent = "#FF9F0A"
+urgent = "#FF5F4A"
+alternate = "#2C2C2E"
+hover = "#3A3A3C"
+active = "#FF9F0A"
+black = "#1C1C1E"
+red = "#FF5F4A"
+green = "#FF9F0A"
+yellow = "#FFC27A"
+blue = "#8FB8DE"
+magenta = "#FF8FA3"
+cyan = "#A6DCEF"
+white = "#F5F5F7"
+bright_black = "#8E8E93"
+bright_red = "#FF8373"
+bright_green = "#FFB340"
+bright_yellow = "#FFD8A8"
+bright_blue = "#B5D0EA"
+bright_magenta = "#FFB3C1"
+bright_cyan = "#CDEEFA"
+bright_white = "#FFFFFF"
+
+[i3]
+bg = "#1C1C1E"
+fg = "#F5F5F7"
+accent = "#FF9F0A"
+urgent = "#FF5F4A"
+
+[alacritty]
+primary_bg = "#1C1C1E"
+primary_fg = "#F5F5F7"
+cursor = "#FF9F0A"
+
+[rofi]
+background = "#1C1C1E"
+foreground = "#F5F5F7"
+selected = "#FF9F0A"
+urgent = "#FF5F4A"
+alternate = "#2C2C2E"
+hover = "#3A3A3C"
+active = "#FF9F0A"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Starship"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

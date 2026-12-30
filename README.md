@@ -8,7 +8,29 @@ to work on Up Linux, and later where the two become one operating system.
 **This is a test version.** Try it on a virtual machine first. For a server you rely on, use
 [MyOwnDataCenter/server](https://github.com/MyOwnDataCenter/server).
 
-## Install on Up Linux
+## Install everything from one ISO
+
+The ISO puts Up Linux and MODC on an empty computer or virtual machine in one go.
+
+1. Open [the latest successful **Installer ISO** run](https://github.com/MyOwnDataCenter/UP-MODC-OS/actions/workflows/iso.yml?query=is%3Asuccess),
+   sign in to GitHub, and download **up-modc-server-iso** at the bottom of the page. The ISO is inside the zip.
+2. Write it to a USB stick (balenaEtcher, Ventoy, `dd`), or give it to a virtual machine as its CD. A virtual
+   machine needs at least 4 GB of memory and 40 GB of disk. Turn Secure Boot off.
+3. Connect a network cable, start from the ISO and answer Up's questions. **The drive you choose is erased.**
+4. Type `reboot` when it says it is done, and take the ISO out.
+5. Sign in. MODC finishes setting itself up, which takes a few minutes the first time, and opens in its own
+   window. Your MODC name and password are the ones you chose for Up.
+
+It downloads Up's and MODC's packages while it installs, so it needs the internet. Up's installer has no disk
+encryption and no mirrored system drive.
+
+How it works: the ISO is Arch's own live system with an unchanged copy of Up, at the version in `iso/up.lock`.
+Up's setup ends by running its `migrations`, and the ISO adds one there, `iso/target/900-modc.sh`, that puts MODC
+in. `iso/build.sh` builds it on Arch. GitHub builds it, then `iso/test/vm-test.py` installs it in a virtual
+machine and uses it: the first start, signing in, remote desktop, two apps from the App Store, a restart, and
+signing in to the desktop from the browser.
+
+## Install on a computer that already has Up Linux
 
 In a terminal, as your normal user (not with sudo):
 
@@ -35,7 +57,7 @@ Ctrl+Shift+R loads it again and Ctrl+Shift+Q quits. Every other key goes to the 
 | Desktop in the browser | Shared with x11vnc on a private socket, with no network port |
 | Lock after remote viewing | i3lock |
 | Signing in to the desktop remotely | Through LightDM, once. Its saved settings are not changed |
-| Themes and wallpapers | Up's own, switched with Up's own commands. The web app follows them |
+| Themes and wallpapers | Up's own, plus the colours of Omarchy's 24 plain themes without their wallpapers. Switched with Up's own commands. The web app follows them |
 | System updates | `up-update` |
 | Starting up | Apps wait up to a minute for the network |
 | Not there | Omarchy plugins, community themes, Tiny, the top-bar icon, and direct GPU streaming of the desktop |

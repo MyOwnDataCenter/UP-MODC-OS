@@ -1,0 +1,61 @@
+# Lupine: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Lupine"
+
+[colors]
+background = "#FAFAFA"
+foreground = "#212121"
+accent = "#3264EB"
+urgent = "#C900C4"
+alternate = "#F5F5F5"
+hover = "#D0D0D0"
+active = "#3264EB"
+black = "#212121"
+red = "#C900C4"
+green = "#4A2FD0"
+yellow = "#026FDE"
+blue = "#3264EB"
+magenta = "#8A4AD7"
+cyan = "#0C67DE"
+white = "#757575"
+bright_black = "#9E9E9E"
+bright_red = "#F930FB"
+bright_green = "#9F85E0"
+bright_yellow = "#358FFF"
+bright_blue = "#5482FF"
+bright_magenta = "#B363FF"
+bright_cyan = "#3986FF"
+bright_white = "#000000"
+
+[i3]
+bg = "#FAFAFA"
+fg = "#212121"
+accent = "#3264EB"
+urgent = "#C900C4"
+
+[alacritty]
+primary_bg = "#FAFAFA"
+primary_fg = "#212121"
+cursor = "#3264EB"
+
+[rofi]
+background = "#FAFAFA"
+foreground = "#212121"
+selected = "#3264EB"
+urgent = "#C900C4"
+alternate = "#F5F5F5"
+hover = "#D0D0D0"
+active = "#3264EB"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.2"
+
+[gtk]
+theme_name = "Lupine"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/light"
+
+[nvim]
+colorscheme = "custom"

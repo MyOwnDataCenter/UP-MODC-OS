@@ -1,0 +1,61 @@
+# Matte Black: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Matte Black"
+
+[colors]
+background = "#121212"
+foreground = "#BEBEBE"
+accent = "#E68E0D"
+urgent = "#D35F5F"
+alternate = "#1E1E1E"
+hover = "#2A2A2A"
+active = "#E68E0D"
+black = "#121212"
+red = "#D35F5F"
+green = "#FFC107"
+yellow = "#B91C1C"
+blue = "#E68E0D"
+magenta = "#D35F5F"
+cyan = "#BEBEBE"
+white = "#BEBEBE"
+bright_black = "#333333"
+bright_red = "#B91C1C"
+bright_green = "#FFC107"
+bright_yellow = "#B90A0A"
+bright_blue = "#F59E0B"
+bright_magenta = "#B91C1C"
+bright_cyan = "#EAEAEA"
+bright_white = "#BEBEBE"
+
+[i3]
+bg = "#121212"
+fg = "#BEBEBE"
+accent = "#E68E0D"
+urgent = "#D35F5F"
+
+[alacritty]
+primary_bg = "#121212"
+primary_fg = "#BEBEBE"
+cursor = "#E68E0D"
+
+[rofi]
+background = "#121212"
+foreground = "#BEBEBE"
+selected = "#E68E0D"
+urgent = "#D35F5F"
+alternate = "#1E1E1E"
+hover = "#2A2A2A"
+active = "#E68E0D"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Matte-Black"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

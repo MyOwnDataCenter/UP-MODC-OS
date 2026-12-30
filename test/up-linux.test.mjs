@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile} from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
+import {fileURLToPath} from 'node:url'
 
 import {createApps} from '../omarchyd/apps.mjs'
 import {createHelper, lightdmSignInConfig} from '../helper/helper.mjs'
@@ -157,6 +158,11 @@ test('themes: Up’s own, with their pictures, switched by Up’s commands', asy
 		await t.setBackground(listed.current, 'dusk-light')
 		assert.deepEqual(ran, [['up-switch-theme', ['--theme', 'dusk-light']], ['up-select-desktop-image', ['--image', picture]]])
 		await assert.rejects(t.setTheme('../dusk'), {code: 'NOT_FOUND'})
+		// "dusk" has colours only, so the wallpaper stays.
+		ran.length = 0
+		await t.setTheme('dusk')
+		for (let i = 0; i < 100 && ran.length < 2; i++) await new Promise((r) => setTimeout(r, 10))
+		assert.deepEqual(ran, [['up-switch-theme', ['--theme', 'dusk']], ['up-select-desktop-image', ['--image', picture]]])
 		await assert.rejects(t.installTheme('x'), {code: 'PRECONDITION_FAILED'})
 		assert.equal(await t.findCommand('omarchy-theme-set'), null)
 	} finally {
@@ -322,5 +328,18 @@ test('a real i3 desktop is found, shared on a private socket, and locked', {skip
 		// i3lock goes with its X server. Never kill it by name: that could unlock a real screen.
 		for (const child of children.reverse()) child.kill('SIGKILL')
 		await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200})
+	}
+})
+
+test('Omarchy’s colour themes for Up are complete, bring no pictures and keep Omarchy’s licence', async () => {
+	const dir = fileURLToPath(new URL('../themes/up/', import.meta.url))
+	const files = await readdir(dir)
+	const themes = files.filter((f) => f.endsWith('.toml'))
+	assert.equal(themes.length, 24)
+	assert.deepEqual(files.filter((f) => !f.endsWith('.toml')), ['LICENSE'])
+	for (const file of themes) {
+		const colors = parseThemeColors(await readFile(join(dir, file), 'utf8'))
+		assert.ok(colors.background && colors.foreground && colors.accent, file)
+		assert.equal(Object.keys(colors.palette).length, 8, file)
 	}
 })

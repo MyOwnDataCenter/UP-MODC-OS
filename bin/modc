@@ -199,6 +199,7 @@ EOS
 		echo "My Own Data Center is removed. Your data is still in $BASE."
 	fi
 	echo "Left as they were: the installed packages, the 'run while logged out' setting, and ~/Pools."
+	[ "$UP_LINUX" = 1 ] && echo "Omarchy's colour themes also stay in Up's theme list."
 	if [ -n "$failed" ]; then
 		printf '\nThe steps that need sudo could not be done here. Run these yourself:\n'
 		printf '  sudo rm -f /etc/sudoers.d/omarchy-server\n'

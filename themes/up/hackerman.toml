@@ -1,0 +1,61 @@
+# Hackerman: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Hackerman"
+
+[colors]
+background = "#0B0C16"
+foreground = "#DDF7FF"
+accent = "#82FB9C"
+urgent = "#50F872"
+alternate = "#151828"
+hover = "#1F253A"
+active = "#82FB9C"
+black = "#0B0C16"
+red = "#50F872"
+green = "#4FE88F"
+yellow = "#50F7D4"
+blue = "#829DD4"
+magenta = "#86A7DF"
+cyan = "#7CF8F7"
+white = "#DDF7FF"
+bright_black = "#2D3450"
+bright_red = "#85FF9D"
+bright_green = "#9CF7C2"
+bright_yellow = "#A4FFEC"
+bright_blue = "#C4D2ED"
+bright_magenta = "#CDDBF4"
+bright_cyan = "#D1FFFE"
+bright_white = "#DDF7FF"
+
+[i3]
+bg = "#0B0C16"
+fg = "#DDF7FF"
+accent = "#82FB9C"
+urgent = "#50F872"
+
+[alacritty]
+primary_bg = "#0B0C16"
+primary_fg = "#DDF7FF"
+cursor = "#82FB9C"
+
+[rofi]
+background = "#0B0C16"
+foreground = "#DDF7FF"
+selected = "#82FB9C"
+urgent = "#50F872"
+alternate = "#151828"
+hover = "#1F253A"
+active = "#82FB9C"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Hackerman"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

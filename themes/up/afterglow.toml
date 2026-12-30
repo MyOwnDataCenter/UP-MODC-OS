@@ -1,0 +1,61 @@
+# Afterglow: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Afterglow"
+
+[colors]
+background = "#05182E"
+foreground = "#F6DCAC"
+accent = "#FAA968"
+urgent = "#F85525"
+alternate = "#0A2540"
+hover = "#134E5A"
+active = "#FAA968"
+black = "#05182E"
+red = "#F85525"
+green = "#028391"
+yellow = "#E97B3C"
+blue = "#3F8F8A"
+magenta = "#3F8F8A"
+cyan = "#8CBFB8"
+white = "#F6DCAC"
+bright_black = "#2A6B78"
+bright_red = "#F85525"
+bright_green = "#028391"
+bright_yellow = "#E97B3C"
+bright_blue = "#FAA968"
+bright_magenta = "#3F8F8A"
+bright_cyan = "#8CBFB8"
+bright_white = "#F6DCAC"
+
+[i3]
+bg = "#05182E"
+fg = "#F6DCAC"
+accent = "#FAA968"
+urgent = "#F85525"
+
+[alacritty]
+primary_bg = "#05182E"
+primary_fg = "#F6DCAC"
+cursor = "#FAA968"
+
+[rofi]
+background = "#05182E"
+foreground = "#F6DCAC"
+selected = "#FAA968"
+urgent = "#F85525"
+alternate = "#0A2540"
+hover = "#134E5A"
+active = "#FAA968"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Afterglow"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

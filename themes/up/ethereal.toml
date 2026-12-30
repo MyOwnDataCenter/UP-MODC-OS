@@ -1,0 +1,61 @@
+# Ethereal: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Ethereal"
+
+[colors]
+background = "#060B1E"
+foreground = "#FFCEAD"
+accent = "#7D82D9"
+urgent = "#ED5B5A"
+alternate = "#131A3A"
+hover = "#252E56"
+active = "#7D82D9"
+black = "#060B1E"
+red = "#ED5B5A"
+green = "#92A593"
+yellow = "#E9BB4F"
+blue = "#7D82D9"
+magenta = "#C89DC1"
+cyan = "#A3BFD1"
+white = "#FFCEAD"
+bright_black = "#6D7DB6"
+bright_red = "#FAAAA9"
+bright_green = "#C4CFC4"
+bright_yellow = "#F7DC9C"
+bright_blue = "#C2C4F0"
+bright_magenta = "#EAD7E7"
+bright_cyan = "#DFEAF0"
+bright_white = "#FFCEAD"
+
+[i3]
+bg = "#060B1E"
+fg = "#FFCEAD"
+accent = "#7D82D9"
+urgent = "#ED5B5A"
+
+[alacritty]
+primary_bg = "#060B1E"
+primary_fg = "#FFCEAD"
+cursor = "#7D82D9"
+
+[rofi]
+background = "#060B1E"
+foreground = "#FFCEAD"
+selected = "#7D82D9"
+urgent = "#ED5B5A"
+alternate = "#131A3A"
+hover = "#252E56"
+active = "#7D82D9"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Ethereal"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

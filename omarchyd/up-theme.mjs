@@ -81,11 +81,12 @@ export function createUpTheme({home, root = UP_ROOT, run = null}) {
 		return {available: true, system: 'up', current, installed, more: [], community: []}
 	}
 
-	const inTurn = (name, args) => {
-		const work = queue.then(() => command(name, args))
+	const next = (job) => {
+		const work = queue.then(job)
 		queue = work.catch(() => {})
 		return work
 	}
+	const inTurn = (name, args) => next(() => command(name, args))
 	const track = (key, work) => {
 		jobs.set(key, {state: 'switching'})
 		work.then(
@@ -96,10 +97,17 @@ export function createUpTheme({home, root = UP_ROOT, run = null}) {
 			},
 		)
 	}
+	// A theme with colours only keeps the wallpaper that is there. Up's command always sets one.
+	const switchTo = (slug) =>
+		next(async () => {
+			const keep = (await pictures(slug)).length ? null : await currentBackground()
+			await command('up-switch-theme', ['--theme', slug])
+			if (keep) await command('up-select-desktop-image', ['--image', keep])
+		})
 	async function setTheme(slug) {
 		if (!(await slugs()).includes(String(slug))) throw refuse('That theme isn’t installed', 'NOT_FOUND')
 		if (jobs.get(slug)?.state === 'switching') return true
-		track(slug, inTurn('up-switch-theme', ['--theme', slug]))
+		track(slug, switchTo(slug))
 		return true
 	}
 	async function setBackground(id, theme) {

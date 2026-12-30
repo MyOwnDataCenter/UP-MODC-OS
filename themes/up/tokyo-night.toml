@@ -1,0 +1,61 @@
+# Tokyo Night: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Tokyo Night"
+
+[colors]
+background = "#1A1B26"
+foreground = "#A9B1D6"
+accent = "#7AA2F7"
+urgent = "#F7768E"
+alternate = "#24283B"
+hover = "#292E42"
+active = "#7AA2F7"
+black = "#1A1B26"
+red = "#F7768E"
+green = "#9ECE6A"
+yellow = "#E0AF68"
+blue = "#7AA2F7"
+magenta = "#AD8EE6"
+cyan = "#449DAB"
+white = "#A9B1D6"
+bright_black = "#414868"
+bright_red = "#FF7A93"
+bright_green = "#B9F27C"
+bright_yellow = "#FF9E64"
+bright_blue = "#7DA6FF"
+bright_magenta = "#BB9AF7"
+bright_cyan = "#0DB9D7"
+bright_white = "#C0CAF5"
+
+[i3]
+bg = "#1A1B26"
+fg = "#A9B1D6"
+accent = "#7AA2F7"
+urgent = "#F7768E"
+
+[alacritty]
+primary_bg = "#1A1B26"
+primary_fg = "#A9B1D6"
+cursor = "#7AA2F7"
+
+[rofi]
+background = "#1A1B26"
+foreground = "#A9B1D6"
+selected = "#7AA2F7"
+urgent = "#F7768E"
+alternate = "#24283B"
+hover = "#292E42"
+active = "#7AA2F7"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Tokyo-Night"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

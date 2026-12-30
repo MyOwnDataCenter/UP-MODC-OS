@@ -1,0 +1,61 @@
+# Catppuccin: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Catppuccin"
+
+[colors]
+background = "#1E1E2E"
+foreground = "#CDD6F4"
+accent = "#89B4FA"
+urgent = "#F38BA8"
+alternate = "#313244"
+hover = "#45475A"
+active = "#89B4FA"
+black = "#1E1E2E"
+red = "#F38BA8"
+green = "#A6E3A1"
+yellow = "#F9E2AF"
+blue = "#89B4FA"
+magenta = "#F5C2E7"
+cyan = "#94E2D5"
+white = "#CDD6F4"
+bright_black = "#585B70"
+bright_red = "#F38BA8"
+bright_green = "#A6E3A1"
+bright_yellow = "#F9E2AF"
+bright_blue = "#89B4FA"
+bright_magenta = "#F5C2E7"
+bright_cyan = "#94E2D5"
+bright_white = "#CDD6F4"
+
+[i3]
+bg = "#1E1E2E"
+fg = "#CDD6F4"
+accent = "#89B4FA"
+urgent = "#F38BA8"
+
+[alacritty]
+primary_bg = "#1E1E2E"
+primary_fg = "#CDD6F4"
+cursor = "#89B4FA"
+
+[rofi]
+background = "#1E1E2E"
+foreground = "#CDD6F4"
+selected = "#89B4FA"
+urgent = "#F38BA8"
+alternate = "#313244"
+hover = "#45475A"
+active = "#89B4FA"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Catppuccin"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

@@ -1,0 +1,61 @@
+# Anduril Bluechip: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Anduril Bluechip"
+
+[colors]
+background = "#0A0B0C"
+foreground = "#D6D4CD"
+accent = "#3D7BFF"
+urgent = "#D8414F"
+alternate = "#1A1C1E"
+hover = "#12254D"
+active = "#3D7BFF"
+black = "#0A0B0C"
+red = "#D8414F"
+green = "#8FA67A"
+yellow = "#BA9F80"
+blue = "#3D7BFF"
+magenta = "#8F8FC4"
+cyan = "#3FA9D6"
+white = "#D6D4CD"
+bright_black = "#4D4F52"
+bright_red = "#F05D6B"
+bright_green = "#A9C492"
+bright_yellow = "#DFF140"
+bright_blue = "#7AA5FF"
+bright_magenta = "#ABABDE"
+bright_cyan = "#6FC6EC"
+bright_white = "#EFEEEA"
+
+[i3]
+bg = "#0A0B0C"
+fg = "#D6D4CD"
+accent = "#3D7BFF"
+urgent = "#D8414F"
+
+[alacritty]
+primary_bg = "#0A0B0C"
+primary_fg = "#D6D4CD"
+cursor = "#3D7BFF"
+
+[rofi]
+background = "#0A0B0C"
+foreground = "#D6D4CD"
+selected = "#3D7BFF"
+urgent = "#D8414F"
+alternate = "#1A1C1E"
+hover = "#12254D"
+active = "#3D7BFF"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Anduril-Bluechip"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

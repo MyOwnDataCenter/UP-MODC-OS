@@ -1,0 +1,61 @@
+# Kanagawa: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Kanagawa"
+
+[colors]
+background = "#1F1F28"
+foreground = "#DCD7BA"
+accent = "#DCD7BA"
+urgent = "#C34043"
+alternate = "#223249"
+hover = "#363646"
+active = "#DCD7BA"
+black = "#1F1F28"
+red = "#C34043"
+green = "#76946A"
+yellow = "#C0A36E"
+blue = "#7E9CD8"
+magenta = "#957FB8"
+cyan = "#6A9589"
+white = "#DCD7BA"
+bright_black = "#54546D"
+bright_red = "#E82424"
+bright_green = "#98BB6C"
+bright_yellow = "#E6C384"
+bright_blue = "#7FB4CA"
+bright_magenta = "#938AA9"
+bright_cyan = "#7AA89F"
+bright_white = "#DCD7BA"
+
+[i3]
+bg = "#1F1F28"
+fg = "#DCD7BA"
+accent = "#DCD7BA"
+urgent = "#C34043"
+
+[alacritty]
+primary_bg = "#1F1F28"
+primary_fg = "#DCD7BA"
+cursor = "#DCD7BA"
+
+[rofi]
+background = "#1F1F28"
+foreground = "#DCD7BA"
+selected = "#DCD7BA"
+urgent = "#C34043"
+alternate = "#223249"
+hover = "#363646"
+active = "#DCD7BA"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Kanagawa"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

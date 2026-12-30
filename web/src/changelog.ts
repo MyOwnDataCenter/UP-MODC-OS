@@ -2,6 +2,16 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1B',
+		date: '2026-12-30',
+		title: 'One ISO for Up Linux and MODC',
+		added: [
+			'One ISO installs Up Linux with My Own Data Center in it. It uses the name and password you choose for Up, and the window opens by itself after the first start.',
+			'On Up Linux, the colours of Omarchy’s 24 plain themes are in the theme list. Switching to one here keeps your wallpaper.',
+		],
+		fixed: ['Software update asks you to run the installer again once, to add the colour themes.'],
+	},
+	{
 		version: '1.0.1A',
 		date: '2026-12-29',
 		title: 'MODC on Up Linux, with its own app window',

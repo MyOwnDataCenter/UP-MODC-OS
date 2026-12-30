@@ -1,0 +1,61 @@
+# Lumon: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Lumon"
+
+[colors]
+background = "#16242D"
+foreground = "#D6E2EE"
+accent = "#8BC9EB"
+urgent = "#4D86B0"
+alternate = "#1B2D40"
+hover = "#243D56"
+active = "#8BC9EB"
+black = "#16242D"
+red = "#4D86B0"
+green = "#5E95BC"
+yellow = "#6FA4C9"
+blue = "#6FB8E3"
+magenta = "#8BC9EB"
+cyan = "#B4E4F6"
+white = "#D6E2EE"
+bright_black = "#304860"
+bright_red = "#73A6CB"
+bright_green = "#86B7D8"
+bright_yellow = "#9DCAE5"
+bright_blue = "#F2FCFF"
+bright_magenta = "#B1D8EE"
+bright_cyan = "#D1EEF8"
+bright_white = "#F2FCFF"
+
+[i3]
+bg = "#16242D"
+fg = "#D6E2EE"
+accent = "#8BC9EB"
+urgent = "#4D86B0"
+
+[alacritty]
+primary_bg = "#16242D"
+primary_fg = "#D6E2EE"
+cursor = "#8BC9EB"
+
+[rofi]
+background = "#16242D"
+foreground = "#D6E2EE"
+selected = "#8BC9EB"
+urgent = "#4D86B0"
+alternate = "#1B2D40"
+hover = "#243D56"
+active = "#8BC9EB"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Lumon"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

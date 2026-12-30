@@ -1,0 +1,61 @@
+# Rose Pine: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Rose Pine"
+
+[colors]
+background = "#FAF4ED"
+foreground = "#575279"
+accent = "#56949F"
+urgent = "#B4637A"
+alternate = "#F2E9E1"
+hover = "#DFDAD9"
+active = "#56949F"
+black = "#575279"
+red = "#B4637A"
+green = "#286983"
+yellow = "#EA9D34"
+blue = "#56949F"
+magenta = "#907AA9"
+cyan = "#D7827E"
+white = "#9893A5"
+bright_black = "#CECACD"
+bright_red = "#B4637A"
+bright_green = "#286983"
+bright_yellow = "#EA9D34"
+bright_blue = "#56949F"
+bright_magenta = "#907AA9"
+bright_cyan = "#D7827E"
+bright_white = "#575279"
+
+[i3]
+bg = "#FAF4ED"
+fg = "#575279"
+accent = "#56949F"
+urgent = "#B4637A"
+
+[alacritty]
+primary_bg = "#FAF4ED"
+primary_fg = "#575279"
+cursor = "#56949F"
+
+[rofi]
+background = "#FAF4ED"
+foreground = "#575279"
+selected = "#56949F"
+urgent = "#B4637A"
+alternate = "#F2E9E1"
+hover = "#DFDAD9"
+active = "#56949F"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.2"
+
+[gtk]
+theme_name = "Rose-Pine"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/light"
+
+[nvim]
+colorscheme = "custom"

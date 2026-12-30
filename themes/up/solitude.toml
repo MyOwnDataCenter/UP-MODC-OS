@@ -1,0 +1,61 @@
+# Solitude: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Solitude"
+
+[colors]
+background = "#101315"
+foreground = "#CACCCC"
+accent = "#798186"
+urgent = "#565D60"
+alternate = "#101315"
+hover = "#343D41"
+active = "#798186"
+black = "#101315"
+red = "#565D60"
+green = "#9FA5A9"
+yellow = "#D9DBDC"
+blue = "#798186"
+magenta = "#AEAEAE"
+cyan = "#707070"
+white = "#CACCCC"
+bright_black = "#4B4E55"
+bright_red = "#DE6145"
+bright_green = "#343D41"
+bright_yellow = "#C9C2B4"
+bright_blue = "#5D6367"
+bright_magenta = "#9A9A9A"
+bright_cyan = "#707070"
+bright_white = "#A5AEB4"
+
+[i3]
+bg = "#101315"
+fg = "#CACCCC"
+accent = "#798186"
+urgent = "#565D60"
+
+[alacritty]
+primary_bg = "#101315"
+primary_fg = "#CACCCC"
+cursor = "#798186"
+
+[rofi]
+background = "#101315"
+foreground = "#CACCCC"
+selected = "#798186"
+urgent = "#565D60"
+alternate = "#101315"
+hover = "#343D41"
+active = "#798186"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Solitude"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

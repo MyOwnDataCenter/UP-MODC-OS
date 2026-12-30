@@ -1,0 +1,61 @@
+# Jade Horse: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Jade Horse"
+
+[colors]
+background = "#142620"
+foreground = "#DFEDE5"
+accent = "#8BCBB1"
+urgent = "#D88D91"
+alternate = "#203B31"
+hover = "#2B5147"
+active = "#8BCBB1"
+black = "#142620"
+red = "#D88D91"
+green = "#8BCBB1"
+yellow = "#C5CC91"
+blue = "#96B7D0"
+magenta = "#B7A1C8"
+cyan = "#86C7C5"
+white = "#DFEDE5"
+bright_black = "#64887B"
+bright_red = "#E6A6AA"
+bright_green = "#A7DFC5"
+bright_yellow = "#DCE1AC"
+bright_blue = "#B0CDE3"
+bright_magenta = "#CFBCE0"
+bright_cyan = "#A2DCDA"
+bright_white = "#F0FAF4"
+
+[i3]
+bg = "#142620"
+fg = "#DFEDE5"
+accent = "#8BCBB1"
+urgent = "#D88D91"
+
+[alacritty]
+primary_bg = "#142620"
+primary_fg = "#DFEDE5"
+cursor = "#8BCBB1"
+
+[rofi]
+background = "#142620"
+foreground = "#DFEDE5"
+selected = "#8BCBB1"
+urgent = "#D88D91"
+alternate = "#203B31"
+hover = "#2B5147"
+active = "#8BCBB1"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Jade-Horse"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

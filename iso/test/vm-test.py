@@ -163,7 +163,7 @@ class Web:
 
 
 def as_user(cmd):
-    return f"runuser -u {USER} -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 HOME=/home/{USER} sh -c {json.dumps(cmd)}"
+    return f"cd /; runuser -u {USER} -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 HOME=/home/{USER} sh -c {json.dumps(cmd)}"
 
 
 def menus():
@@ -253,8 +253,13 @@ def use():
     vm.pump(20)
     vm.shot("first-desktop")
     done = until(lambda: ssh("cat /var/lib/up-modc/state") in ("ready", "failed") and ssh("cat /var/lib/up-modc/state"), 1200, 5)
-    print(ssh("journalctl -u up-modc-setup --no-pager -o cat | tail -60"))
+    print(ssh("journalctl -a -u up-modc-setup --no-pager -o cat | tail -80"))
     check("MODC sets itself up on the first start", done == "ready", f"{done} after {time.time() - t:.0f}s")
+    if done != "ready":
+        print(ssh(f"tail -40 /home/{USER}/.local/share/omarchy-server/install.log; systemctl status user@1000 --no-pager | tail -30; journalctl -b -p warning --no-pager | tail -40"))
+        vm.shot("setup-failed")
+        vm.off()
+        return
     check("The web server answers from the network", until(web.up, 60))
     s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
     check("Signing in with the Up name and password", s == 200, b if s != 200 else "")
@@ -266,7 +271,8 @@ def use():
     check("Updates come from GitHub", ssh(as_user("git -C ~/.local/share/omarchy-server/app remote get-url origin")) == "https://github.com/MyOwnDataCenter/UP-MODC-OS.git")
     dirt = ssh("git -c safe.directory='*' -C /usr/local/share/up status --porcelain")
     check("Up's own files are unchanged", dirt == "", dirt[:300])
-    check("The password is not in the install logs", ssh(f"grep -rlaF '{PASSWORD}' /var/log /root /etc /var/lib/up-modc 2>/dev/null; true") == "")
+    where = ssh(f"grep -rlaF '{PASSWORD}' /var/log /root /etc /var/lib/up-modc 2>/dev/null; true")
+    check("The password is not in the install logs", where == "", where)
     print(ssh("systemctl --failed --no-pager; free -m; df -h /; ufw status | head -30"))
 
     step("Desktop and app window")
@@ -277,6 +283,18 @@ def use():
     s, b = web.do("system.desktopShare")
     check("Remote desktop starts", s == 200 and ssh("test -S /run/user/1000/omarchy-server/desktop-vnc.sock", ok=True), "" if s == 200 else b)
     check("Remote desktop opens no network port", ":59" not in ssh("ss -Hltn"))
+
+    wallpaper = ssh(f"cat /home/{USER}/.config/up-background")
+    themes = (web.get("omarchy.themes") or {}).get("installed") or []
+    check("Omarchy's 24 colour themes are in Up's list", len(themes) == 48, len(themes))
+    s, b = web.do("omarchy.setTheme", {"slug": "tokyo-night"})
+    until(lambda: ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night", 60)
+    time.sleep(12)
+    check("Switching to one keeps the wallpaper", ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night" and ssh(f"cat /home/{USER}/.config/up-background") == wallpaper, f"{b} {wallpaper}")
+    vm.shot("tokyo-night")
+    # What up-update does to Up's folder.
+    left = ssh("cd /usr/local/share/up && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; git fetch -q --prune origin; git reset -q --hard origin/main && git clean -fdq; ls configs/themes/*.toml | wc -l; git status --porcelain | wc -l")
+    check("The themes stay when Up updates itself", left.split()[-2:] == ["48", "0"], left)
 
     step("App Store")
     for app in APPS:

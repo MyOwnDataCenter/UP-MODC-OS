@@ -1,0 +1,61 @@
+# Everforest: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Everforest"
+
+[colors]
+background = "#2D353B"
+foreground = "#D3C6AA"
+accent = "#7FBBB3"
+urgent = "#E67E80"
+alternate = "#343F44"
+hover = "#3D484D"
+active = "#7FBBB3"
+black = "#2D353B"
+red = "#E67E80"
+green = "#A7C080"
+yellow = "#DBBC7F"
+blue = "#7FBBB3"
+magenta = "#D699B6"
+cyan = "#83C092"
+white = "#D3C6AA"
+bright_black = "#475258"
+bright_red = "#E67E80"
+bright_green = "#A7C080"
+bright_yellow = "#DBBC7F"
+bright_blue = "#7FBBB3"
+bright_magenta = "#D699B6"
+bright_cyan = "#83C092"
+bright_white = "#D3C6AA"
+
+[i3]
+bg = "#2D353B"
+fg = "#D3C6AA"
+accent = "#7FBBB3"
+urgent = "#E67E80"
+
+[alacritty]
+primary_bg = "#2D353B"
+primary_fg = "#D3C6AA"
+cursor = "#7FBBB3"
+
+[rofi]
+background = "#2D353B"
+foreground = "#D3C6AA"
+selected = "#7FBBB3"
+urgent = "#E67E80"
+alternate = "#343F44"
+hover = "#3D484D"
+active = "#7FBBB3"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Everforest"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"

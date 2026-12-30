@@ -49,7 +49,7 @@ for arg in "$@"; do
 	esac
 done
 
-INSTALLER_REVISION=11
+INSTALLER_REVISION=12
 
 FROM_APP="${OMARCHY_SERVER_FROM_APP:-0}"
 
@@ -370,6 +370,21 @@ else
 fi
 rm -f "$tmp"
 mkdir -p "$HOME/Pools"
+
+# Omarchy's colours in Up's own theme list. Up's updater resets its folder to exactly what Joe
+# publishes, and leaves files alone that git is told to ignore.
+up_dir=$(dirname "$(dirname "$UP_UPDATE")")
+if on_up && [ -d "$up_dir/configs/themes" ] && [ -d "$APP/themes/up" ]; then
+	say "Adding Omarchy's colour themes to Up (sudo needed)"
+	for theme in "$APP"/themes/up/*.toml; do
+		theme_name=${theme##*/}
+		git -c safe.directory='*' -C "$up_dir" ls-files --error-unmatch "configs/themes/$theme_name" >/dev/null 2>&1 && continue
+		sudo install -m 0644 "$theme" "$up_dir/configs/themes/$theme_name"
+		if [ -d "$up_dir/.git/info" ] && ! grep -qxF "/configs/themes/$theme_name" "$up_dir/.git/info/exclude" 2>/dev/null; then
+			printf '/configs/themes/%s\n' "$theme_name" | sudo tee -a "$up_dir/.git/info/exclude" >/dev/null
+		fi
+	done
+fi
 
 mkdir -p "$HOME/.local/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 chmod +x "$APP/bin/modc" "$APP/bin/omarchy-server"

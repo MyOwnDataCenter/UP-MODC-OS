@@ -26,7 +26,8 @@ user=$(head -n 1 "$STATE/username.answer")
 id -u "$user" >/dev/null
 home=$(getent passwd "$user" | cut -d: -f6)
 base="$home/.local/share/omarchy-server"
-as_user() { runuser -u "$user" -- env HOME="$home" USER="$user" LOGNAME="$user" SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin "$@"; }
+# A clean environment: Up's setup points UP_ROOT at /root, which this account cannot see.
+as_user() { runuser -u "$user" -- env -i LANG=C.UTF-8 HOME="$home" USER="$user" LOGNAME="$user" SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin "$@"; }
 
 # First what needs no network, so the first start can finish anything that fails below.
 say "copying"
@@ -64,6 +65,9 @@ if [ "$ok" = 1 ]; then
 	as_user mkdir -p "$base"
 	as_user git clone --quiet --depth 1 "file://$var/source" "$base/app"
 	(cd "$base/app" && as_user node scripts/deps.mjs) || { warn "its parts were not downloaded; the first start will try again"; ok=0; }
+
+	missing=$(as_user bash "$var/source/install.sh" --packages) || missing=unknown
+	[ -z "$missing" ] || { warn "still missing: ${missing//$'\n'/ }"; ok=0; }
 
 	say "creating your account"
 	if [ -f "$STATE/password_$user.answer" ]; then

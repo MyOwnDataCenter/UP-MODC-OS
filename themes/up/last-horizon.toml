@@ -1,0 +1,61 @@
+# Last Horizon: Omarchy's colours for Up Linux, without its wallpapers. MIT, see LICENSE.
+name = "Last Horizon"
+
+[colors]
+background = "#0C0B0C"
+foreground = "#FAFCFB"
+accent = "#B59790"
+urgent = "#C38B7B"
+alternate = "#0C0B0C"
+hover = "#584E51"
+active = "#B59790"
+black = "#0C0B0C"
+red = "#C38B7B"
+green = "#87A9B0"
+yellow = "#6B5E73"
+blue = "#B59790"
+magenta = "#C4D8E2"
+cyan = "#A5A0B6"
+white = "#FAFCFB"
+bright_black = "#584E51"
+bright_red = "#C38B7B"
+bright_green = "#87A9B0"
+bright_yellow = "#6B5E73"
+bright_blue = "#B59790"
+bright_magenta = "#C4D8E2"
+bright_cyan = "#A5A0B6"
+bright_white = "#E2DDDC"
+
+[i3]
+bg = "#0C0B0C"
+fg = "#FAFCFB"
+accent = "#B59790"
+urgent = "#C38B7B"
+
+[alacritty]
+primary_bg = "#0C0B0C"
+primary_fg = "#FAFCFB"
+cursor = "#B59790"
+
+[rofi]
+background = "#0C0B0C"
+foreground = "#FAFCFB"
+selected = "#B59790"
+urgent = "#C38B7B"
+alternate = "#0C0B0C"
+hover = "#584E51"
+active = "#B59790"
+
+[picom]
+shadow = "#000000"
+shadow_alpha = "0.3"
+
+[gtk]
+theme_name = "Last-Horizon"
+
+# Switched in MODC, the wallpaper stays as it is. Up's own menu always sets one, so it gets one of Up's.
+[background]
+directory = "../backgrounds/aetherweft/dark"
+
+[nvim]
+colorscheme = "custom"
