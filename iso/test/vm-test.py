@@ -23,11 +23,20 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+ARCH = "aarch64" if "--arm" in sys.argv[3:] else "x86_64"
 ISO, WORK = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 USER, PASSWORD = "casey", "first-Start-42"
 SSH, WEB = 22022, 17780
-CODE = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd"]) if p.exists())
-VARS = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"]) if p.exists())
+# --arm: a virtual machine like the ones on an Apple M-series Mac. Without KVM it is many times slower.
+ARM = "--arm" in sys.argv[3:]
+SLOW = 1 if os.access("/dev/kvm", os.W_OK) else 6
+
+
+def nap(seconds):
+    """Time for a desktop to draw something. Longer in a virtual machine without KVM."""
+    time.sleep(seconds * min(SLOW, 5))
+CODE = Path("/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd") if ARM else next(p for p in map(Path, ["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd"]) if p.exists())
+VARS = Path("/usr/share/AAVMF/AAVMF_VARS.fd") if ARM else next(p for p in map(Path, ["/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"]) if p.exists())
 APPS = ["uptime-kuma", "syncthing"]
 EXISTING = "--existing" in sys.argv[3:]
 results = []
@@ -48,9 +57,14 @@ class VM:
         self.name, self.mon = name, WORK / f"{name}.mon"
         self.log = open(WORK / f"{name}.serial.log", "wb")
         self.buf = ""
-        args = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-m", "8192", "-smp", str(os.cpu_count() or 4),
+        if ARM:
+            speed = ["-accel", "kvm", "-cpu", "host"] if SLOW == 1 else ["-accel", "tcg,thread=multi,tb-size=1024", "-cpu", "cortex-a76"]
+            machine = ["qemu-system-aarch64", "-machine", "virt,gic-version=3", *speed, "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet", "-device", "virtio-gpu-pci", "-device", "virtio-rng-pci"]
+        else:
+            machine = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-device", "virtio-vga"]
+        args = [*machine, "-m", "8192", "-smp", str(os.cpu_count() or 4),
                 "-netdev", f"user,id=n,hostfwd=tcp:127.0.0.1:{SSH}-:22,hostfwd=tcp:127.0.0.1:{WEB}-:7780", "-device", "virtio-net-pci,netdev=n",
-                "-device", "virtio-vga", "-display", "none", "-serial", "stdio", "-monitor", f"unix:{self.mon},server,nowait"]
+                "-display", "none", "-serial", "stdio", "-monitor", f"unix:{self.mon},server,nowait"]
         if uefi:
             args += ["-drive", f"if=pflash,format=raw,readonly=on,file={CODE}", "-drive", f"if=pflash,format=raw,file={WORK / 'vars.fd'}"]
         self.p = subprocess.Popen(args + extra, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -70,7 +84,7 @@ class VM:
                 time.sleep(0.1)
 
     def wait(self, needles, timeout):
-        end = time.time() + timeout
+        end = time.time() + timeout * SLOW
         while time.time() < end:
             self.pump(0.5)
             for n in needles:
@@ -115,16 +129,17 @@ class VM:
 
 
 def ssh(cmd, timeout=120, ok=False):
+    timeout *= min(SLOW, 4)
     try:
         r = subprocess.run(["ssh", "-i", str(WORK / "key"), "-p", str(SSH), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-                            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "root@127.0.0.1", cmd], capture_output=True, text=True, timeout=timeout)
+                            "-o", "LogLevel=ERROR", "-o", f"ConnectTimeout={5 * SLOW}", "root@127.0.0.1", cmd], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return False if ok else ""
     return r.returncode == 0 if ok else (r.stdout + r.stderr).strip()
 
 
 def until(fn, timeout, every=3):
-    end = time.time() + timeout
+    end = time.time() + timeout * SLOW
     while time.time() < end:
         v = fn()
         if v:
@@ -198,7 +213,7 @@ def guided(uefi):
         # drive, boot mode, layout, yes, computer name, region, city, name, full name, keyboard, language, passwords twice, SSH key
         for answer in ["", "", "1", "yes", "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
             keys(vm, answer + "\n")
-            vm.pump(3)
+            vm.pump(3 * min(SLOW, 4))
         vm.shot(f"{name}-answered")
         # The installer reads this when it is done and asks what to do.
         keys(vm, "reboot\n")
@@ -213,22 +228,43 @@ def guided(uefi):
         disk.unlink(missing_ok=True)
 
 
+def menu_arm():
+    """The ISO starts by itself from the firmware, up to the installer's first question."""
+    step("Start from the ISO")
+    shutil.copy(VARS, WORK / "vars.fd")
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(WORK / "empty.qcow2"), "40G"], check=True)
+    vm = VM("arm-iso", [*cdrom(), "-drive", f"file={WORK / 'empty.qcow2'},if=virtio"])
+    try:
+        for n in range(1, 5):
+            vm.pump(100)
+            vm.shot(f"arm-iso-{n}")
+    finally:
+        vm.p.kill()
+        vm.p.wait()
+
+
+def cdrom():
+    if ARM:
+        return ["-device", "virtio-scsi-pci", "-drive", f"file={ISO},if=none,id=cd,media=cdrom,readonly=on", "-device", "scsi-cd,drive=cd"]
+    return ["-cdrom", str(ISO)]
+
+
 def install():
     step("Install on an empty disk")
-    subprocess.run(["xorriso", "-osirrox", "on", "-indev", str(ISO), "-extract", "/arch/boot/x86_64", str(WORK / "boot"),
+    subprocess.run(["xorriso", "-osirrox", "on", "-indev", str(ISO), "-extract", f"/arch/boot/{ARCH}", str(WORK / "boot"),
                     "-extract", "/boot", str(WORK / "isoboot")], check=True, capture_output=True)
     subprocess.run(["chmod", "-R", "u+w", str(WORK / "boot"), str(WORK / "isoboot")], check=True)
-    texts = "".join(p.read_text(errors="replace") for p in (WORK / "isoboot").rglob("*.cfg"))
-    where = re.search(r"archisosearchuuid=[\w-]+", texts).group(0)
+    marker = next((WORK / "isoboot").glob("*.uuid"))
+    where = f"archisosearchuuid={marker.stem}"
     shutil.copy(VARS, WORK / "vars.fd")
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(WORK / "disk.qcow2"), "60G"], check=True)
-    vm = VM("install", ["-cdrom", str(ISO), "-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe",
+    vm = VM("install", [*cdrom(), "-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe",
                         "-kernel", str(WORK / "boot/vmlinuz-linux"), "-initrd", str(WORK / "boot/initramfs-linux.img"),
-                        "-append", f"archisobasedir=arch {where} console=ttyS0,115200 systemd.mask=reflector.service systemd.mask=getty@tty1.service"])
+                        "-append", f"archisobasedir=arch {where} console={'ttyAMA0' if ARM else 'ttyS0'},115200 systemd.mask=reflector.service systemd.mask=getty@tty1.service"])
     try:
         vm.wait(["login:"], 300)
         vm.send("root")
-        time.sleep(5)
+        nap(5)
         vm.send("export PS1='# '; stty cols 200; touch /tmp/up-modc-started")
         answers = dict(disk="/dev/vda", boot_mode="uefi", partition_table_type="gpt", partition_choice="1", hostname="modcbox", timezone="America/Chicago",
                        username=USER, fullname="Casey Test", password=PASSWORD, nvidia_drivers="no", ssh_setup="no")
@@ -254,7 +290,7 @@ def install():
                      "cp /mnt/var/log/up/install.log /tmp/i.log 2>/dev/null; grep -a 'MODC:' /tmp/i.log /var/log/up/install.log | tail -20",
                      "sync; umount -R /mnt; echo UNMOUNTED=$?"]:
             vm.send(line)
-            vm.pump(3)
+            vm.pump(3 * min(SLOW, 4))
         vm.wait(["UNMOUNTED=0", "UNMOUNTED=32"], 120)
         vm.send("poweroff")
         vm.p.wait(120)
@@ -282,7 +318,7 @@ def use():
     vm, up = start("first-start")
     if not check("The installed disk starts", up):
         return
-    vm.pump(20)
+    vm.pump(20 * min(SLOW, 4))
     vm.shot("first-desktop")
     done = until(lambda: ssh("cat /var/lib/up-modc/state") in ("ready", "failed") and ssh("cat /var/lib/up-modc/state"), 1200, 5)
     print(ssh("journalctl -a -u up-modc-setup --no-pager -o cat | tail -80"))
@@ -311,7 +347,7 @@ def use():
     step("Desktop and app window")
     window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
     check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
-    time.sleep(8)
+    nap(8)
     vm.shot("app-window")
     s, b = web.do("system.desktopShare")
     check("Remote desktop starts", s == 200 and ssh("test -S /run/user/1000/omarchy-server/desktop-vnc.sock", ok=True), "" if s == 200 else b)
@@ -324,11 +360,11 @@ def use():
     check("Omarchy's 24 colour themes are in Up's list", len(themes) == 48, len(themes))
     s, b = web.do("omarchy.setTheme", {"slug": "tokyo-night"})
     until(lambda: ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night", 60)
-    time.sleep(12)
+    nap(12)
     check("Switching to one keeps the wallpaper", ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night" and ssh(f"cat /home/{USER}/.config/up-background") == wallpaper, f"{b} {wallpaper}")
     check("Up's bar is still there after the switch", ssh("pgrep -c -x upquick") != "0")
     ssh(as_user("i3-msg workspace 2"))
-    time.sleep(3)
+    nap(3)
     vm.shot("tokyo-night")
     # What up-update does to Up's folder.
     left = ssh("cd /usr/local/share/up && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; git fetch -q --prune origin; git reset -q --hard origin/main && git clean -fdq; ls configs/themes/*.toml | wc -l; git status --porcelain | wc -l")
@@ -364,7 +400,7 @@ def use():
         rows = web.get("apps.list")
         return isinstance(rows, list) and all(any(a["id"] == i and a["state"] == "running" for a in rows) for i in APPS)
     check("The apps are back by themselves", until(all_back, 180, 5))
-    time.sleep(15)
+    nap(15)
     check("The window does not open again", ssh(as_user("xdotool search --onlyvisible --class modc")) == "")
     ssh("rm /etc/lightdm/lightdm.conf.d/90-test.conf")
     vm.off()
@@ -372,12 +408,12 @@ def use():
     step("Nobody signed in at the screen")
     vm, up = start("third-start")
     check("The server runs before anyone signs in", up and until(web.up, 90) and "i3" not in ssh("pgrep -x i3 -a"))
-    vm.pump(10)
+    vm.pump(10 * min(SLOW, 4))
     vm.shot("login-screen")
     web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
     s, b = web.do("system.desktopSignIn", {"password": PASSWORD})
     check("Signing in to the desktop from the browser", s == 200 and until(lambda: ssh("pgrep -x i3"), 60), b)
-    time.sleep(12)
+    nap(12)
     s, b = web.do("system.desktopShare")
     check("Remote desktop after signing in remotely", s == 200, "" if s == 200 else b)
     vm.shot("signed-in-remotely")
@@ -458,8 +494,12 @@ try:
         if install():
             existing()
         raise SystemExit
+    if ARM:
+        menu_arm()
     if install():
         use()
+    if ARM:
+        raise SystemExit
     (WORK / "disk.qcow2").unlink(missing_ok=True)
     guided(uefi=True)
     guided(uefi=False)

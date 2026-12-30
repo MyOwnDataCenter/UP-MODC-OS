@@ -10,7 +10,19 @@ permissions:
   actions: read
 
 jobs:
+  which:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.run.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      # iso/arm/try-run names an earlier run whose ISO is tried again, instead of building one.
+      - id: run
+        run: echo "run=$(cat iso/arm/try-run 2>/dev/null)" >>"$GITHUB_OUTPUT"
+
   build:
+    needs: which
+    if: ${{ !needs.which.outputs.run }}
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -31,3 +43,28 @@ jobs:
           path: release/*
           retention-days: 30
           compression-level: 0
+
+  try:
+    name: Install it in an ARM virtual machine
+    needs: [which, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.which.outputs.run) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: up-modc-server-arm64-iso
+          path: release
+          run-id: ${{ needs.which.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Get a virtual machine
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-arm qemu-utils qemu-efi-aarch64 xorriso imagemagick python3-pexpect
+          ls /usr/share/AAVMF; qemu-system-aarch64 --version | head -1
+      - name: Install, start and use it
+        run: python3 -u iso/test/vm-test.py release/up-modc-server-arm64.iso "$RUNNER_TEMP/vm" --arm
+      - name: Show the result
+        if: always()
+        run: cat "$RUNNER_TEMP/vm/report.md" >>"$GITHUB_STEP_SUMMARY" || true
