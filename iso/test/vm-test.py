@@ -96,7 +96,11 @@ class VM:
         # Also in the log, small, so the pictures can be seen without downloading anything.
         small = WORK / f"{name}.jpg"
         if shutil.which("convert") and subprocess.run(["convert", str(WORK / f"{name}.png"), "-resize", "1000x", "-quality", "55", str(small)]).returncode == 0:
-            print(f"::group::Picture {name}\nPICTURE {name} {base64.b64encode(small.read_bytes()).decode()}\n::endgroup::", flush=True)
+text = base64.b64encode(small.read_bytes()).decode()
+            print(f"::group::Picture {name}")
+            for i in range(0, len(text), 3000):
+                print(f"PICTURE {name} {text[i:i + 3000]}")
+            print("::endgroup::", flush=True)
 
     def off(self):
         try:
