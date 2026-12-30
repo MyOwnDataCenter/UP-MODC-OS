@@ -46,7 +46,8 @@ export async function findXSession(options = {}) {
 export const xSessionEnv = (session) => ({DISPLAY: session.display, ...(session.authority ? {XAUTHORITY: session.authority} : {})})
 const setenv = (session) => Object.entries(xSessionEnv(session)).map(([key, value]) => `--setenv=${key}=${value}`)
 
-// -rfbport 0 with -unixsock: no network port, only a socket in this user's own folder.
+// -rfbport 0 with -unixsock: no network port, only a socket in this user's own folder. x11vnc still
+// opened its IPv6 port (5900, no password), so that is off by name, and the unit may only use local sockets.
 export const shareArgs = (session, socket) => [
 	'-norc',
 	'-display',
@@ -55,6 +56,8 @@ export const shareArgs = (session, socket) => [
 	'-unixsock',
 	socket,
 	'-rfbport',
+	'0',
+	'-rfbportv6',
 	'0',
 	'-no6',
 	'-forever',
@@ -65,7 +68,7 @@ export const shareArgs = (session, socket) => [
 ]
 
 export function startUpShare({sh, session, socket}) {
-	return sh('systemd-run', ['--user', '--collect', '--quiet', '--unit=omarchy-server-desktop-now', ...setenv(session), '/usr/bin/x11vnc', ...shareArgs(session, socket)])
+	return sh('systemd-run', ['--user', '--collect', '--quiet', '--unit=omarchy-server-desktop-now', '--property=RestrictAddressFamilies=AF_UNIX', ...setenv(session), '/usr/bin/x11vnc', ...shareArgs(session, socket)])
 }
 
 // i3lock returns once the screen is covered, and the forking type makes systemd-run wait for that.

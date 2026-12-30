@@ -9,7 +9,12 @@ export const CHANGELOG: Release[] = [
 			'One ISO installs Up Linux with My Own Data Center in it. It uses the name and password you choose for Up, and the window opens by itself after the first start.',
 			'On Up Linux, the colours of Omarchy’s 24 plain themes are in the theme list. Switching to one here keeps your wallpaper.',
 		],
-		fixed: ['Software update asks you to run the installer again once, to add the colour themes.'],
+		fixed: [
+			'On Up Linux, sharing the desktop no longer opens port 5900 on IPv6. Up’s firewall was already blocking it.',
+			'On Up Linux, drives, shares and signing in to the desktop from the browser work. They said the storage tools were not set up. A joined computer running Up has the same fix after its connector is installed again.',
+			'On Up Linux, the bar stays when you switch themes here.',
+			'Software update asks you to run the installer again once, to finish these changes.',
+		],
 	},
 	{
 		version: '1.0.1A',

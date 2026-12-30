@@ -58,6 +58,7 @@ test('the X session comes from the running i3, and only from this user’s', asy
 test('screen sharing opens no network port', () => {
 	const args = shareArgs(session, '/run/x.sock')
 	assert.equal(args[args.indexOf('-rfbport') + 1], '0')
+	assert.equal(args[args.indexOf('-rfbportv6') + 1], '0')
 	assert.equal(args[args.indexOf('-unixsock') + 1], '/run/x.sock')
 	assert.equal(args[args.indexOf('-auth') + 1], session.authority)
 })
