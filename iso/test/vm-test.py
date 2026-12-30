@@ -390,9 +390,9 @@ def type_install():
     import pexpect
     line = "curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/install.sh | bash"
     inside = f"systemd-run --user --quiet --pty --wait --collect -p NoNewPrivileges=yes bash -c '{line}'"
-    remote = f"cd /home/{USER}; runuser -u {USER} -- env HOME=/home/{USER} USER={USER} LOGNAME={USER} XDG_RUNTIME_DIR=/run/user/1000 {inside}"
+    ssh(f"install -d -m 700 -o {USER} -g {USER} /home/{USER}/.ssh; install -m 600 -o {USER} -g {USER} /root/.ssh/authorized_keys /home/{USER}/.ssh/authorized_keys")
     p = pexpect.spawn("ssh", ["-tt", "-i", str(WORK / "key"), "-p", str(SSH), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-                              "-o", "ServerAliveInterval=20", "root@127.0.0.1", remote], encoding="utf-8", codec_errors="replace", timeout=2400, dimensions=(40, 120))
+                              "-o", "ServerAliveInterval=20", f"{USER}@127.0.0.1", inside], encoding="utf-8", codec_errors="replace", timeout=2400, dimensions=(40, 120))
     p.logfile_read = open(WORK / "one-line-install.log", "a")
     said = ""
     while True:
@@ -418,6 +418,9 @@ def existing():
         for turn in range(2):
             code, said = type_install()
             print(said[-9000:])
+            if code and "Restart this computer" not in said:
+                check("The one-line install finishes", False, f"exit {code}: {said[-300:]}")
+                return
             if "Restart this computer, then run this installer again" not in said:
                 break
             print("Linux was updated: restarting, as it asks")
