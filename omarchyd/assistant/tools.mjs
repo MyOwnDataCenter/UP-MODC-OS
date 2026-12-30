@@ -408,9 +408,13 @@ export const WRITE_TOOLS = [
 const readByName = new Map(READ_TOOLS.map((t) => [t.name, t]))
 const writeByName = new Map(WRITE_TOOLS.map((t) => [t.name, t]))
 
+// Up Linux has no Omarchy plugins, so the assistant isn't offered any there.
+let plugins = true
+export const offerPlugins = (on) => void (plugins = on)
+
 export function toolsFor(role) {
 	const owner = role === 'owner'
-	return [...READ_TOOLS, ...WRITE_TOOLS].filter((t) => owner || !t.ownerOnly)
+	return [...READ_TOOLS, ...WRITE_TOOLS].filter((t) => (owner || !t.ownerOnly) && (plugins || !/^omarchy_.*plugin/i.test(t.name)))
 }
 
 export function openAiTools(role) {

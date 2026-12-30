@@ -59,7 +59,7 @@ import {joinedComputerScreen, openMachineTerminal, openRemoteDesktop} from '../d
 import {AgentServices} from './AgentServices'
 import {ComputerBackups} from '../backups'
 import {RADIO_SELECTOR, rovingKeyDown, rovingTabIndex} from '../roving'
-import {Field, Row, Sheet, SheetHeader, StatChip, StatusPill, Switch, duration, haptic, useConfirm, useToast} from '../ui'
+import {Field, Row, Sheet, SheetHeader, StatChip, StatusPill, Switch, duration, haptic, useConfirm, useToast, useServerDesktop} from '../ui'
 
 const TerminalTabs = lazy(() => import('../TerminalTabs').then((m) => ({default: m.TerminalTabs})))
 const HostContainers = lazy(() => import('../containers/Containers').then((m) => ({default: m.HostContainers})))
@@ -132,7 +132,7 @@ const NOT_MAC: Ability[] = ['desktop']
 export const ABILITY: Record<Ability, {label: string; icon: IconName; what: string}> = {
 	terminal: {label: 'Terminal', icon: 'terminal', what: 'A shell on it, as the person who installed the connector'},
 	desktop: {label: 'Desktop', icon: 'devices', what: 'See and use its screen (Hyprland, Sway, an X11 desktop, a Mac once you allow Screen Recording and Accessibility, or Windows). If the program showing it stops, the next one starts.'},
-	manage: {label: 'Manage', icon: 'settings', what: 'Omarchy plugins (verified only) and themes, updates, restart, and wake up'},
+	manage: {label: 'Manage', icon: 'settings', what: 'Themes, updates, restart, and wake up'},
 	storage: {label: 'Storage', icon: 'disk', what: 'See its drives, format extra disks, and manage pools on that computer'},
 	backup: {label: 'Backups', icon: 'history', what: 'Back up folders you choose to this server, on a schedule (open this computer and choose Backups). It can add backups, never delete them.'},
 	services: {label: 'Services', icon: 'server', what: 'Inspect logs and start, stop, or restart user systemd services and containers'},
@@ -340,6 +340,7 @@ export function ConnectorControls({a, onTerminal, power = true}: {a: Agent; onTe
 	const act = useSwarmAction()
 	const confirm = useConfirm()
 	const [plugins, setPlugins] = useState(false)
+	const serverDesktop = useServerDesktop()
 	const [reauth, setReauth] = useState(false)
 	const [osUpdate, setOsUpdate] = useState(0)
 	const [connectorFiles, setConnectorFiles] = useState(0)
@@ -425,7 +426,9 @@ export function ConnectorControls({a, onTerminal, power = true}: {a: Agent; onTe
 									/>
 								}
 							/>
-							<Row icon="puzzle" color="var(--accent)" label="Omarchy plugins" sub={`${a.info.plugins?.length ?? 0} installed`} onClick={manage ? () => setPlugins(true) : undefined} />
+							{serverDesktop?.id !== 'up' && (
+								<Row icon="puzzle" color="var(--accent)" label="Omarchy plugins" sub={`${a.info.plugins?.length ?? 0} installed`} onClick={manage ? () => setPlugins(true) : undefined} />
+							)}
 						</>
 					)}
 					{power && (

@@ -234,7 +234,7 @@ export function BeforeInstall({
 						<b style={{fontSize: 15}}>One-time setup for {s.appName}</b>
 					</div>
 					<p className="prose" style={{margin: '0 0 10px', fontSize: 14}}>
-						Run this once in a terminal on the server. It installs {s.appName} the way Omarchy’s menu does, and asks for your password itself. This page notices when it’s done.
+						Run this once in a terminal on the server. It installs {s.appName} from Arch’s own packages, and asks for your password itself. This page notices when it’s done.
 					</p>
 					<pre style={{whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all', fontSize: 12.5, padding: 10, borderRadius: 10, background: 'rgba(0,0,0,.25)', margin: '0 0 10px'}}>{s.command}</pre>
 					<div style={{display: 'flex', gap: 8}}>

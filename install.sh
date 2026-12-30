@@ -46,7 +46,7 @@ for arg in "$@"; do
 	esac
 done
 
-INSTALLER_REVISION=10
+INSTALLER_REVISION=11
 
 FROM_APP="${OMARCHY_SERVER_FROM_APP:-0}"
 
@@ -114,7 +114,7 @@ command -v systemctl >/dev/null || die "systemd is required."
 # Up Linux: Arch with X11, i3 and LightDM. Its screen is shared with x11vnc; Omarchy's with wayvnc.
 UP_UPDATE="${UP_ROOT:-/usr/local/share/up}/bin/up-update"
 on_up() { [ -f "$UP_UPDATE" ] && ! command -v omarchy >/dev/null 2>&1; }
-if on_up; then screen_pkg=x11vnc; else screen_pkg=wayvnc; fi
+if on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1"; else screen_pkg=wayvnc; app_pkgs=""; fi
 
 # Up's own updater, so its snapshot and migrations run. With -y it restarts the computer by itself
 # after a kernel update, which would cut this installer off, so the restart is asked for at the end
@@ -135,7 +135,7 @@ aarch64)
 esac
 
 need=()
-for pkg in nodejs npm git openssl bubblewrap $screen_pkg $vm_pkgs libvirt passt libisoburn podman docker-compose btrfs-progs smartmontools ndctl hdparm samba rsync openssh tmux; do pacman -Qi "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
+for pkg in nodejs npm git openssl bubblewrap $screen_pkg $app_pkgs $vm_pkgs libvirt passt libisoburn podman docker-compose btrfs-progs smartmontools ndctl hdparm samba rsync openssh tmux; do pacman -Qi "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
 node_bin_ok() { [ -n "$1" ] && [ -x "$1" ] && "$1" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; }
 node_ok() { command -v node >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; }
 system_node_ok() { node_bin_ok /usr/bin/node; }
@@ -306,7 +306,7 @@ if [ "$ZFS" = 1 ]; then
 			say "Kernel updated. Restart the computer, then run this installer again with --zfs."
 			exit 0
 		fi
-		die "Kernel $kernel is $kver but its headers are $hver, and no matching pair is available yet. Try again after the next 'omarchy update'."
+		die "Kernel $kernel is $kver but its headers are $hver, and no matching pair is available yet. Try again after the next system update."
 	fi
 
 	say "Building ZFS from the AUR (zfs-utils, zfs-dkms). This takes several minutes."
@@ -332,6 +332,16 @@ fi
 systemctl --user enable --now podman.socket >/dev/null
 
 systemctl --user enable podman-restart.service >/dev/null 2>&1 || true
+# Up doesn't wait for the network at startup, and an app started before there is one can't reach
+# the internet until it restarts. Give the network a minute; without one, apps start anyway.
+if on_up; then
+	mkdir -p "$UNITS/podman-restart.service.d"
+	cat >"$UNITS/podman-restart.service.d/modc-network.conf" <<'EOF'
+[Service]
+ExecStartPre=/bin/sh -c 'n=0; while [ $n -lt 60 ] && [ -z "$(ip -4 route show default; ip -6 route show default)" ]; do n=$((n + 1)); sleep 1; done'
+EOF
+	systemctl --user daemon-reload
+fi
 
 say "Installing the storage helper (sudo needed)"
 sudo install -d -o root -g root -m 0755 /usr/local/libexec/omarchy-server
@@ -362,16 +372,36 @@ ln -sf "$APP/bin/machines-add-lxc" "$HOME/.local/bin/machines-add-lxc"
 # Up's shell doesn't look in ~/.local/bin.
 if on_up && [ ! -e /usr/local/bin/modc ]; then sudo ln -s "$HOME/.local/bin/modc" /usr/local/bin/modc; fi
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+for size in 192 512; do
+	icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/${size}x${size}/apps"
+	mkdir -p "$icons"
+	cp "$APP/web/public/icon-$size.png" "$icons/modc.png" 2>/dev/null || true
+done
+# Up has the app window's packages. Elsewhere the launcher opens the browser, as before.
+if on_up; then open_with=app; else open_with=open; fi
 cat >"$APPS/omarchy-server.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=My Own Data Center
-Comment=Open this server
+Comment=Your server, in its own window
+Exec=$HOME/.local/bin/modc $open_with
+Icon=modc
+Terminal=false
+StartupWMClass=modc
+Categories=System;
+EOF
+if on_up; then
+	cat >"$APPS/omarchy-server-browser.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=My Own Data Center (browser)
+Comment=Open this server in your web browser
 Exec=$HOME/.local/bin/modc open
-Icon=network-server
+Icon=modc
 Terminal=false
 Categories=System;
 EOF
+fi
 cat >"$APPS/omarchy-server-restart.desktop" <<EOF
 [Desktop Entry]
 Type=Application

@@ -17,8 +17,16 @@ curl -fsSL https://raw.githubusercontent.com/MyOwnDataCenter/UP-MODC-OS/main/ins
 ```
 
 If packages are missing, Up's own updater runs first and takes a snapshot. If that updates Linux itself,
-the installer asks you to restart and run it again. Then open `http://<server-ip>:7780`, or
-**Super+Space → Apps → My Own Data Center**.
+the installer asks you to restart and run it again.
+
+## Two ways in
+
+- **On the server:** Super+Space → Apps → **My Own Data Center** (or `modc app`). It opens in its own
+  window and stays signed in. Apps open in their own windows, and websites open in your browser.
+- **From anything on your network:** `http://<server-ip>:7780` in a browser.
+
+Both show the same server. In the app window, F11 is full screen, Ctrl + and Ctrl − change the size,
+Ctrl+Shift+R loads it again and Ctrl+Shift+Q quits. Every other key goes to the page.
 
 ## What is different on Up Linux
 
@@ -29,7 +37,8 @@ the installer asks you to restart and run it again. Then open `http://<server-ip
 | Signing in to the desktop remotely | Through LightDM, once. Its saved settings are not changed |
 | Themes and wallpapers | Up's own, switched with Up's own commands. The web app follows them |
 | System updates | `up-update` |
-| Not there | Omarchy plugins, Tiny, the top-bar icon, and direct GPU streaming of the desktop |
+| Starting up | Apps wait up to a minute for the network |
+| Not there | Omarchy plugins, community themes, Tiny, the top-bar icon, and direct GPU streaming of the desktop |
 
 Omarchy still works from the same code. The Up parts are in `omarchyd/up-desktop.mjs`,
 `omarchyd/up-theme.mjs`, `helper/helper.mjs` (LightDM) and `install.sh` (`on_up`).

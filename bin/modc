@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # modc: check, open, start, stop and restart My Own Data Center on this machine.
 #   modc              status and address
-#   modc open         open the web app
+#   modc app          open the server in its own window
+#   modc open         open the web app in your browser
 #   modc restart      restart both services (also: start, stop)
 #   modc logs [-f]    recent log lines, including the desktop screen sharing (follow with -f)
 #   modc widget on    add the status icon to the top bar (off to remove)
@@ -226,7 +227,10 @@ EOS
 	rm -f "$UNIT_DIR/omarchyd.service" "$UNIT_DIR/omarchy-server-web.service" "$UNIT_DIR/omarchy-server-desktop.service"
 	systemctl --user daemon-reload
 	systemctl --user reset-failed >/dev/null 2>&1
-	rm -f "$LAUNCHERS/omarchy-server.desktop" "$LAUNCHERS/omarchy-server-restart.desktop"
+	rm -f "$LAUNCHERS/omarchy-server.desktop" "$LAUNCHERS/omarchy-server-browser.desktop" "$LAUNCHERS/omarchy-server-restart.desktop"
+	rm -f "${LAUNCHERS%/applications}"/icons/hicolor/{192x192,512x512}/apps/modc.png "$UNIT_DIR/podman-restart.service.d/modc-network.conf"
+	rmdir "$UNIT_DIR/podman-restart.service.d" 2>/dev/null
+	rm -rf "${LAUNCHERS%/applications}/modc-app" "${XDG_CACHE_HOME:-$HOME/.cache}/modc-app"
 	for link in "$HOME/.local/bin/modc" "$HOME/.local/bin/omarchy-server"; do
 		case "$(readlink "$link" 2>/dev/null)" in "$BASE/app/bin/modc" | "$BASE/app/bin/omarchy-server") rm -f "$link" ;; esac
 	done
@@ -242,6 +246,7 @@ usage() {
 	case "${1:-}" in
 		status) echo "Use: modc [status]" ;;
 		open) echo "Use: modc open" ;;
+		app) echo "Use: modc app   open the server in its own window" ;;
 		start | stop | restart) echo "Use: modc $1" ;;
 		logs) echo "Use: modc logs [-f|--follow] [-n N] [--since TIME]" ;;
 		waybar) echo "Use: modc waybar" ;;
@@ -252,7 +257,8 @@ usage() {
 			cat <<'EOF'
 modc: check, open, start, stop and restart My Own Data Center on this machine.
   modc              status and address
-  modc open         open the web app
+  modc app          open the server in its own window
+  modc open         open the web app in your browser
   modc restart      restart both services (also: start, stop)
   modc logs [-f|--follow] [-n N] [--since TIME]  recent log lines
   modc widget on    add the status icon to the top bar (off to remove)
@@ -296,6 +302,10 @@ case "$cmd" in
 		no_extra_args status "$@"
 		for u in "${UNITS[@]}" "$DESKTOP_UNIT"; do printf '%-34s %s\n' "$u" "$(systemctl --user is-active "$u" 2>/dev/null)"; done
 		running && print_open_line
+		;;
+	app)
+		no_extra_args app "$@"
+		exec /usr/bin/python3 "$(dirname "$(readlink -f "$0")")/modc-app"
 		;;
 	open)
 		no_extra_args open "$@"

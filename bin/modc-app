@@ -1,0 +1,365 @@
+#!/usr/bin/python3
+"""My Own Data Center as an application: its own window onto the server on this computer.
+
+It shows the same server as the address on the network, so both always agree. Nothing here talks
+to the server's data: the window loads the web app and stays signed in with its own cookies.
+"""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+APP_ID = "com.myowndatacenter.Server"
+NAME = "My Own Data Center"
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+SERVICES = ["omarchyd.service", "omarchy-server-web.service"]
+OFFLINE = """<!doctype html><meta charset=utf-8><title>My Own Data Center</title>
+<style>html{color-scheme:dark}body{margin:0;height:100vh;display:grid;place-items:center;background:#0d0f14;color:#e8eaf0;font:16px system-ui,sans-serif}
+main{text-align:center;max-width:26em;padding:2em}h1{font-size:1.5em;margin:0 0 .5em}p{color:#a3a9b8;line-height:1.5}
+a{display:inline-block;margin-top:1em;padding:.7em 1.4em;border-radius:12px;background:#e8eaf0;color:#0d0f14;text-decoration:none;font-weight:600}</style>
+<main><h1>%s</h1><p>%s</p>%s</main>"""
+
+
+def origin_port(environ=os.environ, unit=None):
+    """The port the web service was installed with. MODC_PORT wins, for testing."""
+    chosen = environ.get("MODC_PORT", "")
+    if chosen.isdigit():
+        return int(chosen)
+    unit = unit or os.path.join(environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "systemd/user/omarchy-server-web.service")
+    try:
+        with open(unit, encoding="utf-8") as f:
+            words = f.read().split()
+        port = words[words.index("--port") + 1]
+        return int(port) if port.isdigit() else 7780
+    except (OSError, ValueError, IndexError):
+        return 7780
+
+
+def own_hosts():
+    """Names and addresses of this computer. An app page on one of them opens in its own window."""
+    hosts = set(LOOPBACK)
+    name = socket.gethostname().lower()
+    if name:
+        hosts |= {name, name + ".local", name + ".lan"}
+    try:
+        out = subprocess.run(["ip", "-j", "addr"], capture_output=True, text=True, timeout=5).stdout
+        hosts |= {a["local"].lower() for link in json.loads(out) for a in link.get("addr_info", []) if a.get("local")}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return hosts
+
+
+def where(uri, hosts):
+    """'here' for this server and its apps, 'blank' for an empty new window, else 'outside'."""
+    if not uri or uri == "about:blank":
+        return "blank"
+    try:
+        u = urlsplit(uri)
+        host = (u.hostname or "").lower()
+    except ValueError:
+        return "outside"
+    if u.scheme in ("blob", "data", "about"):
+        return "here"
+    return "here" if u.scheme in ("http", "https") and host in hosts else "outside"
+
+
+def opens_outside(uri):
+    """Only a web page or an email address is handed to other programs."""
+    return urlsplit(uri).scheme in ("http", "https", "mailto")
+
+
+def free_name(folder, name, exists=os.path.exists):
+    name = os.path.basename(name or "").lstrip(".") or "download"
+    stem, ext = os.path.splitext(name)
+    path, n = os.path.join(folder, name), 1
+    while exists(path):
+        path = os.path.join(folder, f"{stem} ({n}){ext}")
+        n += 1
+    return path
+
+
+def software_rendering(render_nodes=None, nvidia=None):
+    """WebKit's shared-memory path shows a blank window on NVIDIA's own driver and with no GPU."""
+    if render_nodes is None:
+        try:
+            render_nodes = [n for n in os.listdir("/dev/dri") if n.startswith("renderD")]
+        except OSError:
+            render_nodes = []
+    if nvidia is None:
+        nvidia = os.path.exists("/proc/driver/nvidia/version")
+    return nvidia or not render_nodes
+
+
+def main():
+    if software_rendering():
+        os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+    except (ImportError, ValueError):
+        print("The app window needs two packages:\n  sudo pacman -S --needed python-gobject webkit2gtk-4.1\nOr open the server in a browser with: modc open", file=sys.stderr)
+        return 1
+
+    port = origin_port()
+    home = f"http://localhost:{port}/"
+    hosts = own_hosts()
+    data = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "modc-app")
+    os.makedirs(data, mode=0o700, exist_ok=True)
+    state_file = os.path.join(data, "window.json")
+    try:
+        with open(state_file, encoding="utf-8") as f:
+            state = json.load(f)
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, ValueError):
+        state = {}
+
+    def number(key, low, high, default):
+        value = state.get(key)
+        return min(max(value, low), high) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+    GLib.set_prgname("modc")
+    GLib.set_application_name(NAME)
+    Gtk.Window.set_default_icon_name("modc")
+
+    manager = WebKit2.WebsiteDataManager(base_data_directory=data, base_cache_directory=os.path.join(GLib.get_user_cache_dir(), "modc-app"))
+    context = WebKit2.WebContext.new_with_website_data_manager(manager)
+    cookies = context.get_cookie_manager()
+    cookies.set_persistent_storage(os.path.join(data, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
+    settings = WebKit2.Settings()
+    settings.set_javascript_can_open_windows_automatically(True)
+    settings.set_enable_developer_extras(False)
+    settings.set_enable_smooth_scrolling(True)
+    # A terminal or a copied command goes to the clipboard from a click in the page.
+    settings.set_javascript_can_access_clipboard(True)
+
+    def server_up():
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.5).close()
+            return True
+        except OSError:
+            return False
+
+    class App(Gtk.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+            self.window = None
+            self.waiting = 0
+            self.starting = False
+
+        def do_activate(self):
+            if self.window:
+                self.window.present()
+                return
+            self.window, view = self.make_window(None)
+            self.window.set_default_size(int(number("width", 480, 7680, 1280)), int(number("height", 360, 4320, 820)))
+            if state.get("maximized") is True:
+                self.window.maximize()
+            view.set_zoom_level(number("zoom", 0.5, 3, 1))
+            self.view = view
+            self.window.connect("delete-event", self.remember, view)
+            self.window.show_all()
+            self.go_home(view)
+
+        def remember(self, window, _event, view):
+            maximized = window.is_maximized()
+            width, height = window.get_size()
+            keep = {"maximized": maximized, "zoom": view.get_zoom_level()}
+            keep.update({k: state[k] for k in ("width", "height") if k in state} if maximized else {"width": width, "height": height})
+            try:
+                with open(state_file + ".new", "w", encoding="utf-8") as f:
+                    json.dump(keep, f)
+                os.replace(state_file + ".new", state_file)
+            except OSError:
+                pass
+            return False
+
+        def go_home(self, view):
+            if server_up():
+                view.load_uri(home)
+            else:
+                self.offline(view)
+
+        def offline(self, view):
+            if self.starting:
+                page = OFFLINE % ("Starting…", "Your server is starting. This page opens by itself.", "")
+            else:
+                page = OFFLINE % (f"{NAME} isn’t running", "This window opens your server by itself as soon as it’s back.", '<a href="modc-app:start">Start it</a>')
+            view.load_html(page, "about:blank")
+            if not self.waiting:
+                self.waiting = GLib.timeout_add(1500, self.look_again, view)
+
+        def look_again(self, view):
+            if not server_up():
+                return True
+            self.waiting = 0
+            self.starting = False
+            view.load_uri(home)
+            return False
+
+        def make_window(self, parent):
+            window = Gtk.ApplicationWindow(application=self, title=NAME)
+            view = WebKit2.WebView.new_with_related_view(parent) if parent else WebKit2.WebView.new_with_context(context)
+            view.set_settings(settings)
+            view.set_background_color(Gdk.RGBA(0.05, 0.06, 0.08, 1))
+            window.add(view)
+            view.connect("notify::title", lambda v, _p: window.set_title(v.get_title() or NAME))
+            view.connect("decide-policy", self.decide, window, parent is not None)
+            view.connect("create", self.create)
+            view.connect("permission-request", self.permission)
+            view.connect("enter-fullscreen", lambda _v: window.fullscreen() or False)
+            view.connect("leave-fullscreen", lambda _v: window.unfullscreen() or False)
+            view.connect("web-process-terminated", lambda v, _why: v.reload())
+            view.connect("load-failed-with-tls-errors", self.own_certificate)
+            if parent is None:
+                view.connect("load-failed", self.failed)
+            view.connect("close", lambda _v: window.close())
+            window.connect("key-press-event", self.key, view)
+            return window, view
+
+        # A page that asks for a new window: an app on this server gets one, a website goes to the browser.
+        def create(self, view, action):
+            kind = where(action.get_request().get_uri(), hosts)
+            if kind == "outside":
+                self.outside(action.get_request().get_uri())
+                return None
+            window, child = self.make_window(view)
+            window.set_default_size(1100, 760)
+            child.connect("ready-to-show", lambda _v: window.show_all() if kind == "here" else None)
+            return child
+
+        def decide(self, view, decision, kind, window, popup):
+            if kind == WebKit2.PolicyDecisionType.RESPONSE:
+                if not decision.is_mime_type_supported() and decision.is_main_frame_main_resource():
+                    decision.download()
+                    return True
+                return False
+            action = decision.get_navigation_action()
+            uri = action.get_request().get_uri()
+            if uri == "modc-app:start":
+                decision.ignore()
+                if view.get_uri() in (None, "", "about:blank"):
+                    self.starting = True
+                    subprocess.Popen(["systemctl", "--user", "start", *SERVICES], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self.offline(view)
+                return True
+            if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+                return False
+            place = where(uri, hosts)
+            frame = action.get_frame_name()
+            if popup and place == "here" and not window.get_visible() and uri != "about:blank":
+                window.show_all()
+            # A page inside a page (an app's own frame) may load what it likes; the window itself may not leave.
+            if place != "outside" or frame or not (action.is_user_gesture() or popup):
+                return False
+            decision.ignore()
+            self.outside(uri)
+            if popup and not window.get_visible():
+                GLib.idle_add(window.destroy)
+            return True
+
+        def outside(self, uri):
+            if opens_outside(uri):
+                try:
+                    Gio.AppInfo.launch_default_for_uri(uri, None)
+                except GLib.Error as error:
+                    print(error.message, file=sys.stderr)
+
+        def permission(self, view, request):
+            page = urlsplit(view.get_uri() or "")
+            ours = page.hostname in LOOPBACK and page.port == port
+            harmless = (WebKit2.NotificationPermissionRequest, WebKit2.PointerLockPermissionRequest, getattr(WebKit2, "ClipboardPermissionRequest", WebKit2.PointerLockPermissionRequest))
+            if ours and isinstance(request, harmless):
+                request.allow()
+            elif ours and isinstance(request, WebKit2.UserMediaPermissionRequest):
+                ask = Gtk.MessageDialog(transient_for=view.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.YES_NO, text=f"Let {NAME} use the microphone or camera?")
+                yes = ask.run() == Gtk.ResponseType.YES
+                ask.destroy()
+                request.allow() if yes else request.deny()
+            else:
+                request.deny()
+            return True
+
+        # The server's own certificate, and only over this computer's loopback.
+        def own_certificate(self, view, uri, certificate, _errors):
+            host = (urlsplit(uri).hostname or "").lower()
+            ca_file = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "omarchy-server", "tls", "ca.crt")
+            if host not in LOOPBACK:
+                return False
+            try:
+                ca = Gio.TlsCertificate.new_from_file(ca_file)
+            except GLib.Error:
+                return False
+            if certificate.verify(None, ca) & Gio.TlsCertificateFlags.UNKNOWN_CA:
+                return False
+            context.allow_tls_certificate_for_host(certificate, host)
+            view.load_uri(uri)
+            return True
+
+        def failed(self, view, _event, uri, error):
+            # A download or a newer page taking over also ends a load. Those are not failures.
+            if error.matches(WebKit2.NetworkError.quark(), WebKit2.NetworkError.CANCELLED) or error.matches(WebKit2.PolicyError.quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE):
+                return True
+            if where(uri, hosts) == "here" and not server_up():
+                self.offline(view)
+                return True
+            return False
+
+        # Ctrl+R, Ctrl+W and the rest belong to the page: its terminals and remote screens use them.
+        def key(self, window, event, view):
+            ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+            shift = event.state & Gdk.ModifierType.SHIFT_MASK
+            name = Gdk.keyval_name(event.keyval) or ""
+            if name == "F11":
+                full = window.get_window().get_state() & Gdk.WindowState.FULLSCREEN
+                window.unfullscreen() if full else window.fullscreen()
+            elif ctrl and shift and name in ("R", "r"):
+                view.reload_bypass_cache() if server_up() else self.offline(view)
+            elif ctrl and shift and name in ("Q", "q"):
+                self.remember(self.window, None, self.view)
+                self.quit()
+            elif ctrl and name in ("plus", "equal", "KP_Add"):
+                view.set_zoom_level(min(view.get_zoom_level() + 0.1, 3))
+            elif ctrl and name in ("minus", "KP_Subtract"):
+                view.set_zoom_level(max(view.get_zoom_level() - 0.1, 0.5))
+            elif ctrl and name in ("0", "KP_0"):
+                view.set_zoom_level(1)
+            else:
+                return False
+            return True
+
+    app = App()
+
+    def save_download(_context, download):
+        folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~/Downloads")
+
+        def choose(d, suggested):
+            os.makedirs(folder, exist_ok=True)
+            d.set_destination(GLib.filename_to_uri(free_name(folder, suggested), None))
+            return True
+
+        def done(d):
+            path = d.get_destination()
+            if path:
+                note = Gio.Notification.new("Download finished")
+                note.set_body(os.path.basename(GLib.filename_from_uri(path)[0]))
+                app.send_notification(None, note)
+
+        download.connect("decide-destination", choose)
+        download.connect("finished", done)
+
+    context.connect("download-started", save_download)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: app.quit() or False)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

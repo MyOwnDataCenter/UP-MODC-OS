@@ -6,10 +6,12 @@ import os from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 
+import {createApps} from '../omarchyd/apps.mjs'
 import {createHelper, lightdmSignInConfig} from '../helper/helper.mjs'
 import {parseThemeColors} from '../omarchyd/omarchy-theme.mjs'
 import {detectUp, findXSession, lockUpDesktop, shareArgs, startUpShare} from '../omarchyd/up-desktop.mjs'
 import {createUpTheme} from '../omarchyd/up-theme.mjs'
+import {offerPlugins, toolsFor} from '../omarchyd/assistant/tools.mjs'
 import {installerPackages} from '../omarchyd/updater.mjs'
 
 const temp = () => mkdtemp(join(os.tmpdir(), 'modc-up-'))
@@ -170,6 +172,96 @@ test('the updater never asks for a package only the other desktop has', async ()
 	const packages = installerPackages(await readFile(new URL('../install.sh', import.meta.url), 'utf8'))
 	assert.ok(packages.includes('podman'))
 	assert.ok(!packages.includes('wayvnc') && !packages.includes('x11vnc'))
+})
+
+test('the assistant is offered no plugin tools on Up', () => {
+	const names = () => toolsFor('owner').map((t) => t.name)
+	assert.ok(names().includes('omarchy_installPlugin'))
+	try {
+		offerPlugins(false)
+		assert.ok(!names().some((n) => /plugin/i.test(n)))
+		assert.ok(names().includes('omarchy_setTheme'))
+	} finally {
+		offerPlugins(true)
+	}
+})
+
+test('install.sh: apps wait for a network at startup, but never forever', async () => {
+	const script = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
+	const line = /^ExecStartPre=\/bin\/sh -c '(n=0;.*)'$/m.exec(script)?.[1]
+	assert.ok(line)
+	const go = (routes) => spawnSync('sh', ['-c', `t=0; sleep() { t=$((t + 1)); }; ip() { ${routes}; }; ${line}; echo $t`], {encoding: 'utf8', timeout: 20_000}).stdout.trim()
+	assert.equal(go('echo default via 10.0.0.1'), '0')
+	assert.equal(go('[ "$1" = -6 ] && echo default via fe80::1'), '0')
+	assert.equal(go('true'), '60')
+})
+
+test('the app window: which pages it keeps, and which go to the browser', () => {
+	const py = `
+import importlib.machinery, importlib.util, json, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader('app', sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader('app', loader)); loader.exec_module(m)
+hosts = {'localhost', '192.168.1.5'}
+print(json.dumps({
+ 'where': [m.where(u, hosts) for u in ['http://localhost:8096/', 'https://192.168.1.5:9000/x', 'about:blank', '', 'https://example.com', 'http://localhost.example.com/', 'http://localhost@example.com/', 'file:///etc/passwd', 'http://[bad']],
+ 'opens': [m.opens_outside(u) for u in ['https://a.b', 'mailto:a@b.c', 'file:///etc/passwd', 'ssh://a', 'steam://run/1']],
+ 'names': [m.free_name('/d', n, lambda p: p == '/d/a.zip') for n in ['a.zip', '../../x', '.bashrc', '']],
+ 'soft': [m.software_rendering([], False), m.software_rendering(['renderD128'], False), m.software_rendering(['renderD128'], True)],
+ 'port': [m.origin_port({'MODC_PORT': '81'}), m.origin_port({'HOME': '/x'}, sys.argv[2]), m.origin_port({}, '/none')],
+}))`
+	const unit = join(os.tmpdir(), `modc-unit-${process.pid}`)
+	const r = spawnSync('sh', ['-c', 'printf "ExecStart=node cli.mjs --port 7799 --data x\\n" > "$2"; python3 -c "$0" "$1" "$2"; rm -f "$2"', py, new URL('../bin/modc-app', import.meta.url).pathname, unit], {encoding: 'utf8'})
+	assert.equal(r.status, 0, r.stderr)
+	const got = JSON.parse(r.stdout)
+	assert.deepEqual(got.where, ['here', 'here', 'blank', 'blank', 'outside', 'outside', 'outside', 'outside', 'outside'])
+	assert.deepEqual(got.opens, [true, true, false, false, false])
+	assert.deepEqual(got.names, ['/d/a (1).zip', '/d/x', '/d/bashrc', '/d/download'])
+	assert.deepEqual(got.soft, [true, false, true])
+	assert.deepEqual(got.port, [81, 7799, 7780])
+})
+
+test('an app that uses one port number for TCP and UDP installs', async () => {
+	const dir = await temp()
+	const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {cwd, stdio: 'pipe'}).toString()
+	let apps
+	const runtime = process.env.XDG_RUNTIME_DIR
+	const host = process.env.DOCKER_HOST
+	try {
+		const store = join(dir, 'store')
+		await mkdir(join(store, 'pair'), {recursive: true})
+		await writeFile(join(store, 'omarchy-app-store.yml'), 'id: s\nname: S\n')
+		const probe = net.createServer()
+		const port = await new Promise((r) => probe.listen(0, '0.0.0.0', () => r(probe.address().port)))
+		await new Promise((r) => probe.close(r))
+		await writeFile(join(store, 'pair/omarchy-app.yml'), 'manifestVersion: 1\nid: pair\nname: Pair\n')
+		await writeFile(join(store, 'pair/docker-compose.yml'), `services:\n  a:\n    image: x/y:1\n    ports:\n      - "${port}:${port}"\n      - "${port}:${port}/udp"\n`)
+		git(store, 'init', '-q', '-b', 'main')
+		git(store, 'add', '-A')
+		git(store, 'commit', '-qm', 'x')
+		delete process.env.DOCKER_HOST
+		process.env.XDG_RUNTIME_DIR = join(dir, 'run')
+		await mkdir(join(dir, 'run/podman'), {recursive: true})
+		await writeFile(join(dir, 'run/podman/podman.sock'), '')
+		const run = async (cmd, args, o = {}) => (cmd === 'git' ? execFileSync('git', args, {cwd: o.cwd, stdio: 'pipe'}).toString() : cmd === 'podman' && args[0] === 'info' ? '{}' : '')
+		apps = createApps({dataDir: join(dir, 'data'), home: join(dir, 'home'), allowFileStores: true, defaultStores: [], run, firewall: {open: async () => {}, close: async () => {}}})
+		await apps.procedures['appStore.addRepository'].run({url: `file://${store}`})
+		await apps.procedures['apps.install'].run({appId: 'pair', grant: []}, {})
+		let app
+		for (let i = 0; i < 100; i++) {
+			app = (await apps.procedures['apps.list'].run({}, {})).find((a) => a.id === 'pair')
+			if (app && app.state !== 'installing') break
+			await new Promise((r) => setTimeout(r, 50))
+		}
+		assert.equal(app.error ?? '', '')
+		const text = await readFile(join(dir, 'data/apps/installed/pair/compose.omarchy.yml'), 'utf8')
+		assert.ok(text.includes(`${port}:${port}/udp`) && text.match(new RegExp(`${port}:${port}`, 'g')).length === 2)
+	} finally {
+		await apps?.close?.()
+		runtime === undefined ? delete process.env.XDG_RUNTIME_DIR : (process.env.XDG_RUNTIME_DIR = runtime)
+		if (host !== undefined) process.env.DOCKER_HOST = host
+		await rm(dir, {recursive: true, force: true})
+	}
 })
 
 test('install.sh: on Up, Up’s updater runs without restarting the computer', async () => {

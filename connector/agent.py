@@ -374,9 +374,17 @@ def without_sudo(command, root=None):
         return command
     return " && ".join(part[5:].lstrip() if part.startswith("sudo ") else part for part in (piece.strip() for piece in command.split(" && ")))
 
+UP_UPDATE = "/usr/local/share/up/bin/up-update"
+
+def on_up_linux():
+    """Up Linux: its own updater takes a snapshot and runs its migrations."""
+    return not shutil.which("omarchy") and os.path.isfile(UP_UPDATE)
+
 def update_command(pkg, omarchy):
     if omarchy:
         return "omarchy update"
+    if pkg == "pacman" and on_up_linux():
+        return "up-update"
     command = {"apt": "sudo apt update && sudo apt upgrade", "dnf": "sudo dnf upgrade --refresh", "pacman": "sudo pacman -Syu", "zypper": "sudo zypper update", "winget": "winget upgrade --all", "brew": "softwareupdate -l && brew upgrade", "softwareupdate": "softwareupdate -l"}.get(pkg, "")
     return without_sudo(command)
 
@@ -8431,6 +8439,9 @@ def task_update_command(pkg, omarchy):
     """The update this computer runs for itself. Non-interactive, so the only prompt is sudo."""
     if omarchy:
         return "omarchy update -y"
+    if pkg == "pacman" and on_up_linux():
+        # With -y it restarts the computer by itself after a kernel update. Nobody asked for that here.
+        return without_sudo(f"sudo env UP_FINISH_REBOOT_CMD=/usr/bin/true bash {UP_UPDATE} -y")
     command = {
         "apt": "sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y",
         "dnf": "sudo dnf upgrade --refresh -y",

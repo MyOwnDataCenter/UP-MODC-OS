@@ -2,6 +2,20 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1A',
+		date: '2026-12-29',
+		title: 'MODC on Up Linux, with its own app window',
+		added: [
+			'My Own Data Center opens in its own window on the server, from Super+Space → Apps. It is the same server as the address on your network, and it stays signed in.',
+			'Up Linux: its desktop in the browser, its themes and wallpapers, signing in and locking, and its own updater. Joined computers running Up update the same way.',
+		],
+		fixed: [
+			'Syncthing, qBittorrent, Deluge and Transmission install again. They use one port number for both TCP and UDP, and were refused because of themselves.',
+			'On Up Linux, apps wait for the network when the server starts, so they can reach the internet right away.',
+			'Software update asks you to run the installer again once, to add the app window.',
+		],
+	},
+	{
 		version: '1.0.1',
 		date: '2026-12-28',
 		title: 'Faster virtual machine moves, and a power profile',

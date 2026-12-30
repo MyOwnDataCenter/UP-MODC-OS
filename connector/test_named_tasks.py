@@ -41,6 +41,14 @@ class NamedTaskScripts(unittest.TestCase):
         plain = agent.task_update_command("apt", False)
         self.assertTrue(plain.startswith("sudo "))
 
+    def test_update_on_up_linux_uses_its_own_updater_and_does_not_restart(self):
+        with mock.patch.object(agent, "on_up_linux", return_value=True), mock.patch.object(agent.os, "geteuid", return_value=1000):
+            self.assertEqual(agent.update_command("pacman", False), "up-update")
+            command = agent.task_update_command("pacman", False)
+            self.assertEqual(agent.update_command("pacman", True), "omarchy update")
+        self.assertTrue(command.startswith("sudo env UP_FINISH_REBOOT_CMD=/usr/bin/true bash /usr/local/share/up/bin/up-update"))
+        self.assertNotIn("pacman", command)
+
     def test_update_refuses_when_this_computer_has_no_command(self):
         with self.assertRaisesRegex(RuntimeError, "update command"):
             agent.build_named_task("update", {"server": "https://example.test"}, {}, pkg="", omarchy=False)

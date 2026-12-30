@@ -3291,7 +3291,11 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 		const moves = {...(app.portMoves ?? {})}
 		const final = []
 		const taken = new Set(held.keys())
-		for (const p of publishedHostPorts(text, expand)) {
+		const published = publishedHostPorts(text, expand)
+		// One number for TCP and UDP is one port to other devices: this app's own second line is no clash,
+		// and the pair stays or moves together.
+		const mine = new Set()
+		for (const p of published) {
 			if (p.host < 1024) {
 				final.push(p.host)
 				continue
@@ -3300,13 +3304,15 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 				final.push(moves[p.host])
 				continue
 			}
+			if (mine.has(p.host)) continue
+			mine.add(p.host)
 			const busy = held.has(p.host) || taken.has(p.host) || (fresh && !own.has(p.host) && !(await portFree(p.host)))
 			if (!busy) {
 				taken.add(p.host)
 				final.push(p.host)
 				continue
 			}
-			if (portIsFixed(p.host, p.proto)) {
+			if (published.some((q) => q.host === p.host && portIsFixed(q.host, q.proto))) {
 				const who = held.get(p.host)
 				throw new RpcError('CONFLICT', `${app.name ?? app.id} needs port ${p.host}${p.proto === 'udp' ? ' (UDP)' : ''}, and ${who ? `${who} already uses it` : 'another program on this server already uses it'}. Other devices look for it on that number, so it can’t move.`)
 			}
@@ -3447,9 +3453,9 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 		for (const p of list) {
 			if (src.web && p.service === src.web.service && Number(String(typeof p.item === 'object' ? p.item.target : String(p.item).split('/')[0].split(':').pop())) === src.web.port) continue
 			if (!portIsFixed(p.host, p.proto) || p.host < 1024) continue
-			const who = held.get(p.host) ?? planPorts.get(p.host)
+			const who = held.get(p.host) ?? (planPorts.get(p.host)?.id === src.id ? null : planPorts.get(p.host)?.name)
 			if (who || !(await portFree(p.host))) return `${src.name} needs port ${p.host}${p.proto === 'udp' ? ' (UDP)' : ''}, and ${who ? `${who} already uses it` : 'another program on this server already uses it'}. Other devices look for it on that number, so it can’t move.`
-			planPorts.set(p.host, src.name)
+			planPorts.set(p.host, {id: src.id, name: src.name})
 		}
 		return null
 	}
@@ -3932,7 +3938,7 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 	async function update(input, ctx) {
 		await ready
 		const app = findInstalled(String(input?.appId ?? ''))
-		if (app.system) throw new RpcError('PRECONDITION_FAILED', `${app.name} is updated with the rest of the system (Omarchy’s updates).`)
+		if (app.system) throw new RpcError('PRECONDITION_FAILED', `${app.name} is updated with the rest of the system’s own updates.`)
 		if (busy.has(app.id)) throw new RpcError('CONFLICT', `${app.name} is busy`)
 		busy.set(app.id, {state: 'updating', progress: 0})
 		let src

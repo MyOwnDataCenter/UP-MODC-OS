@@ -66,6 +66,7 @@ import {createPosture} from './posture.mjs'
 import {lockOmarchyDesktop} from './desktop-lock.mjs'
 import {detectUp, findXSession, lockUpDesktop, startUpShare} from './up-desktop.mjs'
 import {createUpTheme} from './up-theme.mjs'
+import {offerPlugins} from './assistant/tools.mjs'
 import {createWifi} from './wifi.mjs'
 import {liveUpdateReady} from './updateReady.mjs'
 import {createKeyboardLayout} from './keyboard-layout.mjs'
@@ -358,6 +359,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 	}
 	const release = await system.osRelease()
 	const up = await detectUp(upOptions)
+	offerPlugins(!up)
 	const osInfo = createOsInfo({release, up})
 	const posture = createPosture()
 	const updateReady = liveUpdateReady()
