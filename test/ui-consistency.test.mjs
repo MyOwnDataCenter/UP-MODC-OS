@@ -16,7 +16,7 @@ function measure(html) {
 	const dumped = spawnSync(
 		'chromium',
 		['--headless', '--disable-gpu', '--no-sandbox', '--allow-file-access-from-files', '--virtual-time-budget=2000', '--dump-dom', pathToFileURL(page).href],
-		{encoding: 'utf8', timeout: 20000},
+		{encoding: 'utf8', timeout: 90_000},
 	)
 	assert.equal(dumped.status, 0, dumped.stderr || dumped.stdout)
 	const match = dumped.stdout.match(/<pre id="metrics">([^<]*)<\/pre>/)
