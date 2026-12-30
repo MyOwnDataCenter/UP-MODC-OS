@@ -1,0 +1,21 @@
+name: ARM check
+on:
+  push:
+    branches: [arm64]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arch Linux ARM's own base system
+        run: |
+          ls -l /dev/kvm || echo "no kvm"
+          curl -fsSLO http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+          curl -fsSLO http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys 68B3537F39A313B3E574D06777193F152BDBE6A6
+          gpg --batch --verify ArchLinuxARM-aarch64-latest.tar.gz.sig
+          docker import ArchLinuxARM-aarch64-latest.tar.gz alarm
+      - name: Look
+        run: docker run --rm --privileged -v "$PWD:/w" alarm bash /w/iso/arm-probe.sh
