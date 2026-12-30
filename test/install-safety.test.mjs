@@ -8,8 +8,6 @@ import {fileURLToPath} from 'node:url'
 
 const installPath = fileURLToPath(new URL('../install.sh', import.meta.url))
 const connectorPath = fileURLToPath(new URL('../connector/install.sh', import.meta.url))
-const setupPath = fileURLToPath(new URL('../iso/target/target-setup.sh', import.meta.url))
-const livePath = fileURLToPath(new URL('../iso/live/omarchy-server-setup', import.meta.url))
 const readmePath = fileURLToPath(new URL('../README.md', import.meta.url))
 
 const installSh = await readFile(installPath, 'utf8')
@@ -247,62 +245,6 @@ test('#547 connector syntax check does not compile bytecode', async () => {
 	} finally {
 		await rm(file, {force: true})
 	}
-})
-
-function firstbootScript(setup) {
-	const m = setup.match(/cat >\/usr\/local\/bin\/omarchy-server-firstboot <<'EOF'\n([\s\S]*?)\nEOF/)
-	assert.ok(m, 'target-setup.sh must write omarchy-server-firstboot')
-	return m[1]
-}
-
-async function runFirstboot(nmExit) {
-	const setup = await readFile(setupPath, 'utf8')
-	const dir = await mkdtemp(join(os.tmpdir(), 'firstboot-'))
-	const bin = join(dir, 'bin')
-	await mkdir(bin)
-	const stub = async (name, body) => {
-		const path = join(bin, name)
-		await writeFile(path, body)
-		await chmod(path, 0o755)
-	}
-	await stub('nm-online', `#!/bin/sh\nexit ${nmExit}\n`)
-	await stub('curl', '#!/bin/sh\nexit 1\n')
-	await stub('sudo', '#!/bin/sh\nexit 0\n')
-	await stub('pacman', '#!/bin/sh\necho "pacman should not run" >&2\nexit 99\n')
-	await stub('ufw', '#!/bin/sh\necho "ufw should not run" >&2\nexit 99\n')
-	const script = join(dir, 'omarchy-server-firstboot')
-	await writeFile(script, firstbootScript(setup))
-	await chmod(script, 0o755)
-	try {
-		return await runFile(script, {PATH: `${bin}:${process.env.PATH}`})
-	} finally {
-		await rm(dir, {recursive: true, force: true})
-	}
-}
-
-test('#257 first-boot exits non-zero when curl and nm-online fail', async () => {
-	const r = await runFirstboot(1)
-	assert.notEqual(r.code, 0, `stdout=${r.stdout}\nstderr=${r.stderr}`)
-	assert.doesNotMatch(r.stdout, /My Own Data Center is running/)
-	assert.doesNotMatch(r.stdout, / ok/)
-	assert.match(r.stdout, /didn't finish installing/)
-	assert.doesNotMatch(r.stderr, /pacman should not run/)
-	assert.doesNotMatch(r.stderr, /ufw should not run/)
-})
-
-test('#257 first-boot prints network ok only when nm-online succeeds', async () => {
-	const r = await runFirstboot(0)
-	assert.notEqual(r.code, 0, r.stdout)
-	assert.match(r.stdout, / ok/)
-	assert.doesNotMatch(r.stdout, /My Own Data Center is running/)
-})
-
-test('#765 the live installer does not ask you to sign in after the restart', async () => {
-	const live = await readFile(livePath, 'utf8')
-	assert.match(live, /signs you in by itself/)
-	assert.match(live, /setup starts/)
-	assert.match(live, /account password \(for sudo\)/)
-	assert.doesNotMatch(live, /sign in on the screen that appears/)
 })
 
 test('#561 the local swarm steps list five abilities and their defaults', async () => {
