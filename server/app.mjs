@@ -563,6 +563,7 @@ export const ALLOWED = {
 	'hardware.raid.transitionToFailsafeRaidz': 'mutation',
 	'hardware.raid.scrub': 'mutation',
 	'clips.list': 'query',
+	'network.map': 'query',
 	'clips.addText': 'mutation',
 	'clips.addStats': 'mutation',
 	'clips.addFile': 'mutation',
@@ -898,6 +899,7 @@ export function createApp({store, staticDir, connectorDir = staticDir ? join(sta
 		['agent.py', 'text/plain; charset=utf-8'],
 		['helper.py', 'text/plain; charset=utf-8'],
 		['vm-helper.py', 'text/plain; charset=utf-8'],
+		['virtio-multi-output', 'text/plain; charset=utf-8'],
 		['lxc-helper.py', 'text/plain; charset=utf-8'],
 		['install.ps1', 'text/plain; charset=utf-8'],
 	])

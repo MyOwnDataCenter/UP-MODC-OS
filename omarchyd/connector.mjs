@@ -205,14 +205,15 @@ export function cleanMetrics(m = {}) {
 	}
 }
 const cleanSha = (v) => (/^[0-9a-f]{64}$/i.test(String(v ?? '')) ? String(v).toLowerCase() : '')
-const CONNECTOR_SCRIPT_NAMES = new Set(['agent.py', 'helper.py', 'vm-helper.py', 'lxc-helper.py'])
-const FILE_LABEL = {'agent.py': 'Connector', 'vm-helper.py': 'Virtual machine helper', 'lxc-helper.py': 'Container helper', 'helper.py': 'Storage helper'}
+const CONNECTOR_SCRIPT_NAMES = new Set(['agent.py', 'helper.py', 'vm-helper.py', 'lxc-helper.py', 'virtio-multi-output'])
+const FILE_LABEL = {'agent.py': 'Connector', 'vm-helper.py': 'Virtual machine helper', 'lxc-helper.py': 'Container helper', 'helper.py': 'Storage helper', 'virtio-multi-output': 'Monitor helper'}
 const shortSha = (sha) => (sha ? String(sha).slice(0, 7) : 'not installed')
 
 export function connectorScriptName(pathname) {
 	const raw = String(pathname ?? '')
 	if (raw === '/connector/machines-add-lxc') return 'machines-add-lxc'
 	if (raw === '/connector/install.sh') return 'install.sh'
+	if (raw === '/connector/virtio-multi-output') return 'virtio-multi-output'
 	const m = /^\/connector\/([a-z0-9.-]+\.py)$/.exec(raw)
 	return m && CONNECTOR_SCRIPT_NAMES.has(m[1]) ? m[1] : ''
 }
@@ -350,6 +351,7 @@ function cleanInfo(i = {}) {
 		agentSha: cleanSha(i.agentSha),
 		helperSha: cleanSha(i.helperSha),
 		vmHelperSha: cleanSha(i.vmHelperSha),
+		vmMultiSha: cleanSha(i.vmMultiSha),
 		lxcHelperSha: cleanSha(i.lxcHelperSha),
 		macs: Array.isArray(i.macs) ? i.macs.filter((m) => MAC_RE.test(String(m ?? ''))).map((m) => String(m).toLowerCase()).slice(0, 8) : [],
 		addresses: cleanAddressList(i.addresses),
@@ -390,7 +392,7 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 	let state = {agents: []}
 	let damaged = false
 	const bundledCache = new Map()
-	let bundledShas = {agentSha: '', helperSha: '', vmSha: '', lxcSha: ''}
+	let bundledShas = {agentSha: '', helperSha: '', vmSha: '', lxcSha: '', vmMultiSha: ''}
 	async function readBundledFile(name, path = join(connectorDir, name)) {
 		try {
 			const st = await stat(path)
@@ -405,8 +407,8 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 		}
 	}
 	async function refreshBundledShas() {
-		const [agent, helper, vm, lxc] = await Promise.all(['agent.py', 'helper.py', 'vm-helper.py', 'lxc-helper.py'].map((name) => readBundledFile(name)))
-		bundledShas = {agentSha: agent?.sha256 ?? '', helperSha: helper?.sha256 ?? '', vmSha: vm?.sha256 ?? '', lxcSha: lxc?.sha256 ?? ''}
+		const [agent, helper, vm, lxc, multi] = await Promise.all(['agent.py', 'helper.py', 'vm-helper.py', 'lxc-helper.py', 'virtio-multi-output'].map((name) => readBundledFile(name)))
+		bundledShas = {agentSha: agent?.sha256 ?? '', helperSha: helper?.sha256 ?? '', vmSha: vm?.sha256 ?? '', lxcSha: lxc?.sha256 ?? '', vmMultiSha: multi?.sha256 ?? ''}
 		return bundledShas
 	}
 	async function readConnectorFile(name) {
@@ -424,6 +426,7 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 		if (!a.info) return {current: true, summary: describeConnectorUpdate([]), files: []}
 		const files = [fileStatus('agent.py', a.info.agentSha, bundledShas.agentSha)]
 		if (a.allowed?.vms && bundledShas.vmSha) files.push(fileStatus('vm-helper.py', a.info.vmHelperSha, bundledShas.vmSha))
+		if (a.allowed?.vms && bundledShas.vmMultiSha) files.push(fileStatus('virtio-multi-output', a.info.vmMultiSha, bundledShas.vmMultiSha))
 		if (a.allowed?.containers && bundledShas.lxcSha) files.push(fileStatus('lxc-helper.py', a.info.lxcHelperSha, bundledShas.lxcSha))
 		if ((a.allowed?.storage || a.allowed?.containers) && bundledShas.helperSha) files.push(fileStatus('helper.py', a.info.helperSha, bundledShas.helperSha))
 		const current = files.every((f) => f.current)
@@ -435,6 +438,7 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 		if (!agent) throw new RpcError('PRECONDITION_FAILED', 'The bundled connector script wasn’t found on this server')
 		const files = [{name: 'agent.py', sha256: agent.sha256}]
 		if (a.allowed?.vms && bundledShas.vmSha) files.push({name: 'vm-helper.py', sha256: bundledShas.vmSha})
+		if (a.allowed?.vms && bundledShas.vmMultiSha) files.push({name: 'virtio-multi-output', sha256: bundledShas.vmMultiSha})
 		if (a.allowed?.containers && bundledShas.lxcSha) files.push({name: 'lxc-helper.py', sha256: bundledShas.lxcSha})
 		if ((a.allowed?.storage || a.allowed?.containers) && bundledShas.helperSha) files.push({name: 'helper.py', sha256: bundledShas.helperSha})
 		return {sha256: agent.sha256, files}
@@ -470,7 +474,12 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 			console.error('[omarchyd] couldn’t load swarm.json; leaving it unchanged')
 		}
 	})()
-	const save = () => (damaged ? Promise.reject(new RpcError('PRECONDITION_FAILED', 'swarm.json is damaged and was left unchanged.')) : writeAtomic(file, JSON.stringify(state, null, '\t'), {mode: 0o600}))
+	let saveTail = Promise.resolve()
+	const save = () => {
+		const run = saveTail.then(() => (damaged ? Promise.reject(new RpcError('PRECONDITION_FAILED', 'swarm.json is damaged and was left unchanged.')) : writeAtomic(file, JSON.stringify(state, null, '\t'), {mode: 0o600})))
+		saveTail = run.catch(() => {})
+		return run
+	}
 	const pairings = new Map()
 	const pendingReauth = new Map()
 	const live = new Map()
@@ -2335,6 +2344,40 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 			return linked !== '' && !machineIds.has(linked)
 		})
 	}
+	async function retargetContainerHost(containerName, fromHostId, toHostId) {
+		await loaded
+		const linked = containerOf({containerOf: containerName})
+		const from = fromHostId === 'server' || /^[0-9a-f]{12}$/.test(String(fromHostId ?? '')) ? String(fromHostId) : ''
+		const to = toHostId === 'server' || /^[0-9a-f]{12}$/.test(String(toHostId ?? '')) ? String(toHostId) : ''
+		if (!linked || !from || !to || from === to) return 0
+		let changed = 0
+		const pairingPrev = []
+		const agentPrev = []
+		for (const pairing of pairings.values()) {
+			if (pairing.containerOf === linked && (pairing.containerHost || 'server') === from) {
+				pairingPrev.push([pairing, pairing.containerHost])
+				pairing.containerHost = to
+				changed++
+			}
+		}
+		for (const agent of state.agents) {
+			if (containerOf(agent) === linked && (containerHostOf(agent) || 'server') === from) {
+				agentPrev.push([agent, agent.containerHost])
+				agent.containerHost = to
+				changed++
+			}
+		}
+		if (changed) {
+			try {
+				await save()
+			} catch (error) {
+				for (const [pairing, host] of pairingPrev) pairing.containerHost = host
+				for (const [agent, host] of agentPrev) agent.containerHost = host
+				throw error
+			}
+		}
+		return changed
+	}
 	async function releaseAbsentContainers(names, hostId) {
 		if (!(names instanceof Set)) return 0
 		const host = hostId == null || hostId === ''
@@ -2385,6 +2428,7 @@ export function createConnector({dataDir, tlsDir, connectorDir = fileURLToPath(n
 		releaseHostContainer,
 		releaseAbsentGuests,
 		releaseAbsentContainers,
+		retargetContainerHost,
 		roster: async () => {
 			await loaded
 			return state.agents.map((a) => ({id: a.id, guestOf: guestOf(a), containerOf: containerOf(a)}))

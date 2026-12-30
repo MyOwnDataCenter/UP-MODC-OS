@@ -2,6 +2,13 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1C',
+		date: '2026-12-30',
+		title: 'Caught up with My Own Data Center',
+		added: ['Everything added to My Own Data Center up to December 30, including the network map, is in the Up Linux version.'],
+		fixed: ['A virtual machine with more than one monitor shows a different screen on each.', 'The phone keyboard stays open when you use the arrow keys under the terminal.'],
+	},
+	{
 		version: '1.0.1B',
 		date: '2026-12-30',
 		title: 'One ISO for Up Linux and MODC',
