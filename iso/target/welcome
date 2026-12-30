@@ -1,0 +1,24 @@
+#!/bin/bash
+# Started with the desktop. Opens My Own Data Center once, when the first start has set it up.
+set -u
+seen="${XDG_STATE_HOME:-$HOME/.local/state}/up-modc-welcome"
+[ ! -e "$seen" ] || exit 0
+note() { notify-send -a "My Own Data Center" "$@" 2>/dev/null || true; }
+now() { cat /var/lib/up-modc/state 2>/dev/null; }
+
+sleep 5
+[ "$(now)" = ready ] || note -t 20000 "My Own Data Center is being set up" "This takes a few minutes. Its window opens when it is ready."
+while [ "$(now)" != ready ]; do
+	if [ "$(now)" = failed ]; then
+		note -u critical "My Own Data Center needs a hand" "A terminal is opening to finish setting it up."
+		alacritty -e /usr/local/lib/up-modc/first-start --terminal || sleep 60
+		[ "$(now)" = ready ] || exit 0
+	fi
+	sleep 3
+done
+
+mkdir -p "$(dirname "$seen")"
+touch "$seen"
+address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+note -t 30000 "My Own Data Center is ready" "Sign in with your Up name and password.${address:+ From other devices: http://$address:7780}"
+exec "$HOME/.local/bin/modc" app

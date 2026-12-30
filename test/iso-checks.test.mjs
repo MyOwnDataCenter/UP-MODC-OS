@@ -1,77 +1,77 @@
 import assert from 'node:assert/strict'
-import {execFile} from 'node:child_process'
-import {chmod, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises'
 import os from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const setupPath = fileURLToPath(new URL('../iso/target/target-setup.sh', import.meta.url))
+const read = (p) => readFile(join(root, p), 'utf8')
+const SCRIPTS = ['iso/build.sh', 'iso/live/up-modc-install', 'iso/target/900-modc.sh', 'iso/target/first-start', 'iso/target/welcome']
 
-function runBash(body, opts = {}) {
-	return new Promise((resolve) => {
-		execFile('bash', ['-c', body], {cwd: root, timeout: 15_000, ...opts}, (error, stdout, stderr) => {
-			resolve({code: error?.code ?? 0, stdout: String(stdout), stderr: String(stderr)})
-		})
-	})
-}
+test('the ISO scripts are valid, and the workflow checks each one', async () => {
+	const yml = await read('.github/workflows/iso.yml')
+	for (const f of SCRIPTS) {
+		execFileSync('bash', ['-n', join(root, f)])
+		assert.ok(yml.includes(f), `${f} is not checked in the workflow`)
+	}
+	assert.match(yml, /bash -n "\$f"/)
+})
 
-test('the ISO workflow syntax-checks each script, not only the first', async () => {
-	const yml = await readFile(join(root, '.github/workflows/iso.yml'), 'utf8')
-	const step = yml.split('name: Check the scripts')[1]?.split('name: Build')[0] ?? ''
-	assert.match(step, /bash -n "\$f"/)
-	assert.doesNotMatch(step, /bash -n iso\/build\.sh iso\/live/)
-	const run = /run:\s*\|\n([\s\S]*?)(?=\n\s+- name:)/.exec(step)?.[1] ?? ''
-	const lines = run.split('\n').filter((l) => l.trim())
-	const indent = Math.min(...lines.map((l) => l.match(/^\s*/)[0].length))
-	const script = lines.map((l) => l.slice(indent)).join('\n')
-	const ok = await runBash(script)
-	assert.equal(ok.code, 0, ok.stderr)
-	const dir = await mkdtemp(join(os.tmpdir(), 'iso-n-'))
+test('the ISO installs one exact version of Up', async () => {
+	assert.match(await read('iso/up.lock'), /^UP_COMMIT=[0-9a-f]{40}$/m)
+})
+
+test('the setup service matches the files the install step puts in place', async () => {
+	const unit = await read('iso/target/up-modc-setup.service')
+	const hook = await read('iso/target/900-modc.sh')
+	const first = await read('iso/target/first-start')
+	const rule = /^rule=(\S+)$/m.exec(first)[1]
+	assert.ok(unit.includes(`rm -f ${rule}`), 'the temporary sudo rule must go even if the setup is killed')
+	assert.match(hook, /systemctl enable up-modc-setup\.service/)
+	assert.match(first, /systemctl disable up-modc-setup\.service/)
+	assert.ok(first.includes('https://github.com/MyOwnDataCenter/UP-MODC-OS.git'))
+})
+
+test('the account password is never put on a command line', async () => {
+	const hook = await read('iso/target/900-modc.sh')
+	assert.match(hook, /head -n 1 "\$STATE\/password_\$user\.answer" \| as_user node .*create-owner --password-stdin/)
+	assert.doesNotMatch(hook, /password=\$\(/)
+})
+
+test('create-owner --password-stdin makes the account from the first line, and refuses a short password', async () => {
+	const dir = await mkdtemp(join(os.tmpdir(), 'owner-stdin-'))
+	const cli = (args, input = '') => spawnSync(process.execPath, [join(root, 'omarchyd/cli.mjs'), ...args], {input, encoding: 'utf8', timeout: 30_000})
 	try {
-		await writeFile(join(dir, 'good.sh'), 'echo ok\n')
-		await writeFile(join(dir, 'bad.sh'), 'if then fi (\n')
-		const together = await runBash('bash -n good.sh bad.sh; echo exit=$?', {cwd: dir})
-		assert.match(together.stdout, /exit=0/)
-		const loop = await runBash('for f in good.sh bad.sh; do bash -n "$f" || exit $?; done', {cwd: dir})
-		assert.notEqual(loop.code, 0)
-		assert.match(loop.stderr, /syntax error/)
+		const good = join(dir, 'good')
+		assert.equal(cli(['create-owner', '--password-stdin', '--name', 'casey', '--data', good], 'long enough\nignored\n').status, 0)
+		assert.equal(cli(['has-owner', '--data', good]).stdout.trim(), 'yes')
+		const short = join(dir, 'short')
+		assert.equal(cli(['create-owner', '--password-stdin', '--name', 'casey', '--data', short], 'short\n').status, 1)
+		assert.notEqual(cli(['has-owner', '--data', short]).status, 0)
 	} finally {
 		await rm(dir, {recursive: true, force: true})
 	}
 })
 
-test('a command line after a failed first boot does not run first-boot again', async () => {
-	const setup = await readFile(setupPath, 'utf8')
-	const hook = setup.match(/cat >\/etc\/profile\.d\/zz-omarchy-server-firstboot\.sh <<'EOF'\n([\s\S]*?)\nEOF/)?.[1]
-	const script = setup.match(/cat >\/usr\/local\/bin\/omarchy-server-firstboot <<'EOF'\n([\s\S]*?)\nEOF/)?.[1]
-	assert.ok(hook)
-	assert.ok(script)
-	assert.match(script, /OMARCHY_SERVER_FIRSTBOOT_SKIP=1 bash -l/)
-	assert.match(hook, /OMARCHY_SERVER_FIRSTBOOT_SKIP/)
-	const dir = await mkdtemp(join(os.tmpdir(), 'firstboot-skip-'))
-	const bin = join(dir, 'bin')
-	const marker = join(dir, 'firstboot')
-	const called = join(dir, 'called')
-	const stub = join(dir, 'omarchy-server-firstboot')
-	await mkdir(bin)
-	await writeFile(join(bin, 'tty'), '#!/bin/sh\necho /dev/tty1\n')
-	await chmod(join(bin, 'tty'), 0o755)
-	await writeFile(marker, 'owner\n')
-	await writeFile(stub, '#!/bin/sh\necho ran >"$CALLED"\n')
-	await chmod(stub, 0o755)
-	const body = hook.replaceAll('/var/lib/omarchy-server/firstboot', marker).replaceAll('/usr/local/bin/omarchy-server-firstboot', stub)
-	const run = (skip) =>
-		runBash(`${body}\n`, {
-			env: {...process.env, PATH: `${bin}:${process.env.PATH}`, USER: 'owner', CALLED: called, ...(skip ? {OMARCHY_SERVER_FIRSTBOOT_SKIP: '1'} : {OMARCHY_SERVER_FIRSTBOOT_SKIP: ''})},
-		})
+test('install.sh --packages lists what is missing and changes nothing', {skip: process.getuid?.() === 0 && 'the installer does not run as root'}, async () => {
+	const dir = await mkdtemp(join(os.tmpdir(), 'install-packages-'))
 	try {
-		await rm(called, {force: true})
-		await run(true)
-		await assert.rejects(readFile(called, 'utf8'))
-		await run(false)
-		assert.equal(await readFile(called, 'utf8'), 'ran\n')
+		const bin = join(dir, 'bin')
+		await mkdir(bin)
+		const stub = (name, body) => writeFile(join(bin, name), `#!/bin/bash\n${body}\n`, {mode: 0o755})
+		await stub('pacman', '[ "$1" = -Qi ] && [ "$2" != podman ] && [ "$2" != samba ]')
+		await stub('systemctl', 'exit 0')
+		await stub('uname', 'echo x86_64')
+		await stub('sudo', `echo "$@" >>${dir}/sudo`)
+		const r = spawnSync('bash', [join(root, 'install.sh'), '--packages'], {encoding: 'utf8', detached: true, timeout: 20_000, env: {HOME: dir, PATH: `${bin}:/usr/bin:/bin`}})
+		assert.equal(r.status, 0, r.stderr)
+		const listed = r.stdout.trim().split('\n')
+		assert.ok(listed.includes('podman') && listed.includes('samba'), r.stdout)
+		assert.ok(!listed.includes('git'))
+		await assert.rejects(readFile(join(dir, 'sudo')))
+		await assert.rejects(readFile(join(dir, '.local/share/omarchy-server/app/install.sh')))
 	} finally {
 		await rm(dir, {recursive: true, force: true})
 	}

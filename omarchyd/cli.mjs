@@ -2,6 +2,7 @@
 import {connect} from 'node:net'
 import os from 'node:os'
 import {join} from 'node:path'
+import {text} from 'node:stream/consumers'
 import {parseArgs} from 'node:util'
 import {fileURLToPath} from 'node:url'
 
@@ -22,7 +23,7 @@ const nameRejected = (name) => `“${name}” can’t be an account name. Use 1-
 const USAGE = `omarchyd: the My Own Data Center backend
 
   omarchyd serve [--port 2021] [--web-port 7780] [--data <dir>]
-  omarchyd create-owner [--name <name>] [--data <dir>]
+  omarchyd create-owner [--name <name>] [--data <dir>] [--password-stdin]
   omarchyd has-owner [--data <dir>]
   omarchyd reset-password [--name <name>] [--data <dir>] [--port 2021]
   omarchyd -h | --help | help`
@@ -38,6 +39,7 @@ try {
 			'web-port': {type: 'string'},
 			data: {type: 'string'},
 			name: {type: 'string'},
+			'password-stdin': {type: 'boolean'},
 			help: {type: 'boolean', short: 'h'},
 		},
 	})
@@ -152,7 +154,8 @@ if (command === 'serve') {
 		console.error(nameRejected(values.name))
 		process.exit(1)
 	}
-	if (!process.stdin.isTTY) {
+	const fromStdin = values['password-stdin'] === true
+	if (!fromStdin && !process.stdin.isTTY) {
 		console.error('Run this in a terminal so the password can be typed privately')
 		process.exit(1)
 	}
@@ -195,8 +198,9 @@ if (command === 'serve') {
 		}
 	}
 	try {
-		const password = await askHidden(`Password for ${name}: `)
-		const again = await askHidden('Again: ')
+		// Only the first line of standard input, so the password never appears in the process list.
+		const password = fromStdin ? (await text(process.stdin)).split('\n', 1)[0] : await askHidden(`Password for ${name}: `)
+		const again = fromStdin ? password : await askHidden('Again: ')
 		if (password !== again) {
 			console.error('The passwords don’t match.')
 			process.exit(1)

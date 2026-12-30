@@ -1,0 +1,75 @@
+#!/bin/bash
+# Adds My Own Data Center to a new Up Linux system. Up's setup.sh runs this as its last step, inside
+# the new system, while the ISO is still running. It never runs on a system that is already installed.
+#
+# Here: MODC's packages, its source, its owner account (your Up name and password) and a one-time
+# service. The service finishes the job on the first start, because MODC's own services can only be
+# set up on a running system.
+set -euo pipefail
+
+STATE=/up-state
+here=/root/up/up-modc
+lib=/usr/local/lib/up-modc
+var=/var/lib/up-modc
+
+# Up copied its folder to /usr/local/share/up. That copy stays exactly Up's own.
+rm -rf /usr/local/share/up/up-modc /usr/local/share/up/migrations/900-modc.sh
+[ -d "$STATE" ] && [ -d "$here/source/.git" ] || exit 0
+
+say() {
+	printf '=== MODC: %s\n' "$*"
+	printf 'My Own Data Center: %s\n' "$*" >"$STATE/status.txt" 2>/dev/null || true
+}
+warn() { printf '!!! MODC: %s\n' "$*"; }
+
+user=$(head -n 1 "$STATE/username.answer")
+id -u "$user" >/dev/null
+home=$(getent passwd "$user" | cut -d: -f6)
+base="$home/.local/share/omarchy-server"
+as_user() { runuser -u "$user" -- env HOME="$home" USER="$user" LOGNAME="$user" SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin "$@"; }
+
+# First what needs no network, so the first start can finish anything that fails below.
+say "copying"
+install -d -m 0755 "$lib" "$var"
+install -m 0755 "$here/first-start" "$here/welcome" "$lib/"
+install -m 0644 "$here/up-modc-setup.service" /etc/systemd/system/up-modc-setup.service
+rm -rf "$var/source"
+cp -a "$here/source" "$var/source"
+chown -R "$user:$user" "$var/source"
+printf '%s\n' "$user" >"$var/user"
+printf 'waiting\n' >"$var/state"
+systemctl enable up-modc-setup.service
+as_user mkdir -p "$home/.config/up/overrides"
+as_user tee "$home/.config/up/overrides/modc.conf" >/dev/null <<EOF
+# My Own Data Center: opens its window once, when it is ready after the first start.
+exec --no-startup-id $lib/welcome
+EOF
+
+# Some computers forget the boot entry the installer adds. This file is where they look then.
+if [ -f /boot/EFI/GRUB/grubx64.efi ] && [ ! -e /boot/EFI/BOOT/BOOTX64.EFI ]; then
+	mkdir -p /boot/EFI/BOOT
+	cp /boot/EFI/GRUB/grubx64.efi /boot/EFI/BOOT/BOOTX64.EFI
+fi
+
+ok=1
+say "installing its packages"
+packages=$(as_user bash "$var/source/install.sh" --packages) || ok=0
+if [ -n "$packages" ]; then
+	# shellcheck disable=SC2086
+	pacman -S --needed --noconfirm $packages || { sleep 5; pacman -Syu --needed --noconfirm $packages; } || ok=0
+fi
+
+if [ "$ok" = 1 ]; then
+	say "getting its parts"
+	as_user mkdir -p "$base"
+	as_user git clone --quiet --depth 1 "file://$var/source" "$base/app"
+	(cd "$base/app" && as_user node scripts/deps.mjs) || { warn "its parts were not downloaded; the first start will try again"; ok=0; }
+
+	say "creating your account"
+	if [ -f "$STATE/password_$user.answer" ]; then
+		head -n 1 "$STATE/password_$user.answer" | as_user node "$base/app/omarchyd/cli.mjs" create-owner --password-stdin --data "$base/omarchyd" ||
+			{ warn "the account was not created; you will be asked for it after the first start"; ok=0; }
+	fi
+fi
+rm -rf "$here" /root/up/migrations/900-modc.sh
+if [ "$ok" = 1 ]; then say "ready for the first start"; else warn "some steps are left for the first start"; fi

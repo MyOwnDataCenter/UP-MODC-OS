@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Installs the ISO on an empty virtual disk, starts that disk, and uses the server from outside.
+
+    vm-test.py up-modc-server.iso WORKDIR
+
+Needs KVM, qemu-system-x86_64, OVMF, xorriso and ssh. Nothing on this computer is changed.
+Leaves WORKDIR/report.md, screenshots (*.png) and logs.
+"""
+import http.cookiejar
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ISO, WORK = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+USER, PASSWORD = "casey", "first-Start-42"
+SSH, WEB = 22022, 17780
+CODE = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd"]) if p.exists())
+VARS = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"]) if p.exists())
+APPS = ["uptime-kuma", "syncthing"]
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok), str(detail)))
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}{' - ' + str(detail) if detail else ''}", flush=True)
+    return bool(ok)
+
+
+def step(name):
+    print(f"\n===== {name} ({time.strftime('%H:%M:%S')})", flush=True)
+
+
+class VM:
+    def __init__(self, name, extra, uefi=True, serial_io=False):
+        self.name, self.mon = name, WORK / f"{name}.mon"
+        self.log = open(WORK / f"{name}.serial.log", "wb")
+        self.buf = ""
+        args = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-m", "8192", "-smp", str(os.cpu_count() or 4),
+                "-netdev", f"user,id=n,hostfwd=tcp:127.0.0.1:{SSH}-:22,hostfwd=tcp:127.0.0.1:{WEB}-:7780", "-device", "virtio-net-pci,netdev=n",
+                "-device", "virtio-vga", "-display", "none", "-serial", "stdio", "-monitor", f"unix:{self.mon},server,nowait"]
+        if uefi:
+            args += ["-drive", f"if=pflash,format=raw,readonly=on,file={CODE}", "-drive", f"if=pflash,format=raw,file={WORK / 'vars.fd'}"]
+        self.p = subprocess.Popen(args + extra, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        os.set_blocking(self.p.stdout.fileno(), False)
+
+    def pump(self, seconds=0.5):
+        end = time.time() + seconds
+        while time.time() < end:
+            data = self.p.stdout.read(65536)
+            if data:
+                self.log.write(data)
+                self.log.flush()
+                text = data.decode("utf-8", "replace")
+                self.buf += text
+                sys.stdout.write(text if self.name == "install" else "")
+            else:
+                time.sleep(0.1)
+
+    def wait(self, needles, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            self.pump(0.5)
+            for n in needles:
+                at = self.buf.find(n)
+                if at >= 0:
+                    self.buf = self.buf[at + len(n):]
+                    return n
+            if self.p.poll() is not None:
+                raise RuntimeError(f"{self.name}: the virtual machine stopped")
+        raise TimeoutError(f"{self.name}: no {needles} within {timeout}s; last: {self.buf[-300:]!r}")
+
+    def send(self, line):
+        self.p.stdin.write((line + "\n").encode())
+        self.p.stdin.flush()
+
+    def monitor(self, line):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(self.mon))
+            s.settimeout(3)
+            time.sleep(0.2)
+            s.sendall((line + "\n").encode())
+            time.sleep(1.5)
+
+    def shot(self, name):
+        self.monitor(f"screendump {WORK / (name + '.png')} -f png")
+
+    def off(self):
+        try:
+            self.monitor("system_powerdown")
+            self.p.wait(90)
+        except Exception:
+            self.p.kill()
+            self.p.wait()
+
+
+def ssh(cmd, timeout=120, ok=False):
+    try:
+        r = subprocess.run(["ssh", "-i", str(WORK / "key"), "-p", str(SSH), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "root@127.0.0.1", cmd], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False if ok else ""
+    return r.returncode == 0 if ok else (r.stdout + r.stderr).strip()
+
+
+def until(fn, timeout, every=3):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(every)
+    return None
+
+
+class Web:
+    """The server as another computer on the network uses it."""
+
+    def __init__(self):
+        self.base = f"http://127.0.0.1:{WEB}"
+        self.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())).open
+
+    def call(self, path, body=None, timeout=300):
+        req = urllib.request.Request(self.base + path, headers={"x-omarchy-server": "1", "content-type": "application/json"},
+                                     data=None if body is None else json.dumps(body).encode())
+        try:
+            with self.open(req, timeout=timeout) as r:
+                raw = r.read().decode("utf-8", "replace")
+                return r.status, json.loads(raw) if "json" in r.headers.get("content-type", "") else raw
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", "replace")
+        except (OSError, ValueError) as e:
+            return 0, str(e)
+
+    def get(self, name, value=None):
+        q = "" if value is None else "?input=" + urllib.parse.quote(json.dumps(value))
+        s, b = self.call(f"/api/rpc/{name}{q}")
+        return b.get("data") if s == 200 and isinstance(b, dict) else {"_error": f"{s} {b}"[:400]}
+
+    def do(self, name, value=None, timeout=300):
+        s, b = self.call(f"/api/rpc/{name}", {"input": value}, timeout)
+        return s, b
+
+    def up(self):
+        return self.call("/", timeout=5)[0] == 200
+
+
+def as_user(cmd):
+    return f"runuser -u {USER} -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 HOME=/home/{USER} sh -c {json.dumps(cmd)}"
+
+
+def menus():
+    """The ISO starts by itself on UEFI and on older BIOS computers, up to the first question."""
+    for uefi in (True, False):
+        name = "guided-uefi" if uefi else "guided-bios"
+        shutil.copy(VARS, WORK / "vars.fd")
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(WORK / "empty.qcow2"), "40G"], check=True)
+        vm = VM(name, ["-cdrom", str(ISO), "-drive", f"file={WORK / 'empty.qcow2'},if=virtio", "-boot", "d"], uefi=uefi)
+        try:
+            vm.pump(12)
+            vm.shot(f"{name}-menu")
+            vm.pump(130)
+            vm.shot(name)
+        finally:
+            vm.p.kill()
+            vm.p.wait()
+
+
+def install():
+    step("Install on an empty disk")
+    subprocess.run(["xorriso", "-osirrox", "on", "-indev", str(ISO), "-extract", "/arch/boot/x86_64", str(WORK / "boot"),
+                    "-extract", "/boot", str(WORK / "isoboot")], check=True, capture_output=True)
+    subprocess.run(["chmod", "-R", "u+w", str(WORK / "boot"), str(WORK / "isoboot")], check=True)
+    texts = "".join(p.read_text(errors="replace") for p in (WORK / "isoboot").rglob("*.cfg"))
+    where = re.search(r"archisosearchuuid=[\w-]+", texts).group(0)
+    shutil.copy(VARS, WORK / "vars.fd")
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(WORK / "disk.qcow2"), "60G"], check=True)
+    vm = VM("install", ["-cdrom", str(ISO), "-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe",
+                        "-kernel", str(WORK / "boot/vmlinuz-linux"), "-initrd", str(WORK / "boot/initramfs-linux.img"),
+                        "-append", f"archisobasedir=arch {where} console=ttyS0,115200 systemd.mask=reflector.service"])
+    try:
+        vm.wait(["login:"], 300)
+        vm.send("root")
+        time.sleep(5)
+        vm.send("export PS1='# '; stty cols 200; touch /tmp/up-modc-started")
+        answers = dict(disk="/dev/vda", boot_mode="uefi", partition_table_type="gpt", partition_choice="1", hostname="modcbox", timezone="America/Chicago",
+                       username=USER, fullname="Casey Test", password=PASSWORD, nvidia_drivers="no", ssh_setup="no")
+        for k, v in answers.items():
+            vm.send(f"echo '{k}={v}' >>/tmp/answers")
+        vm.send("up-modc-install --answers /tmp/answers; echo INSTALLER_EXIT=$?")
+        got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 5400)
+        if not check("Up installs from the ISO", got.endswith("OK")):
+            return False
+        # Only for this test: a way in, and the desktop signed in without a person.
+        pub = (WORK / "key.pub").read_text().strip()
+        for line in ["mkdir -p -m 700 /mnt/root/.ssh", f"echo '{pub}' >/mnt/root/.ssh/authorized_keys", "arch-chroot /mnt systemctl enable sshd",
+                     "mkdir -p /mnt/etc/lightdm/lightdm.conf.d",
+                     f"printf '[Seat:*]\\nautologin-user={USER}\\nautologin-session=i3-up\\nuser-session=i3-up\\n' >/mnt/etc/lightdm/lightdm.conf.d/90-test.conf",
+                     f"arch-chroot /mnt groupadd -f -r autologin; arch-chroot /mnt gpasswd -a {USER} autologin",
+                     "cp /mnt/var/log/up/install.log /tmp/i.log 2>/dev/null; grep -a 'MODC:' /tmp/i.log /var/log/up/install.log | tail -20",
+                     "sync; umount -R /mnt; echo UNMOUNTED=$?"]:
+            vm.send(line)
+            vm.pump(3)
+        vm.wait(["UNMOUNTED=0", "UNMOUNTED=32"], 120)
+        vm.send("poweroff")
+        vm.p.wait(120)
+        return True
+    finally:
+        if vm.p.poll() is None:
+            vm.p.kill()
+            vm.p.wait()
+
+
+def start(name):
+    vm = VM(name, ["-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe"])
+    t = time.time()
+    if not until(lambda: (vm.pump(1), ssh("true", 15, ok=True))[1], 240):
+        vm.shot(f"{name}-no-ssh")
+        check(f"{name}: the new system starts", False)
+        return vm, False
+    print(f"started after {time.time() - t:.0f}s", flush=True)
+    return vm, True
+
+
+def use():
+    step("First start")
+    web, t = Web(), time.time()
+    vm, up = start("first-start")
+    if not check("The installed disk starts", up):
+        return
+    vm.pump(20)
+    vm.shot("first-desktop")
+    done = until(lambda: ssh("cat /var/lib/up-modc/state") in ("ready", "failed") and ssh("cat /var/lib/up-modc/state"), 1200, 5)
+    print(ssh("journalctl -u up-modc-setup --no-pager -o cat | tail -60"))
+    check("MODC sets itself up on the first start", done == "ready", f"{done} after {time.time() - t:.0f}s")
+    check("The web server answers from the network", until(web.up, 60))
+    s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
+    check("Signing in with the Up name and password", s == 200, b if s != 200 else "")
+    s, _ = Web().call("/api/auth/login", {"username": USER, "password": "wrong-password"})
+    check("A wrong password is refused", s == 401, s)
+    check("It knows it runs on Up", (web.get("system.desktop") or {}).get("id") == "up", web.get("system.desktop"))
+    check("The temporary sudo rule is gone", ssh("ls /etc/sudoers.d; test ! -e /etc/sudoers.d/zz-up-modc-setup && echo gone").endswith("gone"))
+    check("sudo asks the owner for a password", "password" in ssh(f"runuser -u {USER} -- sudo -n true"))
+    check("Updates come from GitHub", ssh(as_user("git -C ~/.local/share/omarchy-server/app remote get-url origin")) == "https://github.com/MyOwnDataCenter/UP-MODC-OS.git")
+    dirt = ssh("git -c safe.directory='*' -C /usr/local/share/up status --porcelain")
+    check("Up's own files are unchanged", dirt == "", dirt[:300])
+    check("The password is not in the install logs", ssh(f"grep -rlaF '{PASSWORD}' /var/log /root /etc /var/lib/up-modc 2>/dev/null; true") == "")
+    print(ssh("systemctl --failed --no-pager; free -m; df -h /; ufw status | head -30"))
+
+    step("Desktop and app window")
+    window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
+    check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
+    time.sleep(8)
+    vm.shot("app-window")
+    s, b = web.do("system.desktopShare")
+    check("Remote desktop starts", s == 200 and ssh("test -S /run/user/1000/omarchy-server/desktop-vnc.sock", ok=True), "" if s == 200 else b)
+    check("Remote desktop opens no network port", ":59" not in ssh("ss -Hltn"))
+
+    step("App Store")
+    for app in APPS:
+        s, b = web.do("apps.install", {"appId": app}, 900)
+        if s != 200:
+            check(f"{app} installs", False, b)
+            continue
+        found = {}
+
+        def running():
+            rows = web.get("apps.list")
+            row = next((a for a in rows if a["id"] == app), None) if isinstance(rows, list) else None
+            found.update(row or {})
+            return row and (row["state"] == "running" or row.get("error"))
+        until(running, 900, 5)
+        check(f"{app} installs and runs", found.get("state") == "running", found.get("error") or found.get("state"))
+        page = until(lambda: ssh(f"curl -s -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{found.get('port')}/").startswith(("2", "3", "4")), 90)
+        check(f"{app} answers", page)
+    print(ssh(as_user("podman ps -a")))
+    vm.off()
+
+    step("Restart")
+    t = time.time()
+    vm, up = start("second-start")
+    check("MODC is back by itself", up and until(web.up, 90), f"{time.time() - t:.0f}s from power on")
+    s, _ = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
+
+    def all_back():
+        rows = web.get("apps.list")
+        return isinstance(rows, list) and all(any(a["id"] == i and a["state"] == "running" for a in rows) for i in APPS)
+    check("The apps are back by themselves", until(all_back, 180, 5))
+    time.sleep(15)
+    check("The window does not open again", ssh(as_user("xdotool search --onlyvisible --class modc")) == "")
+    ssh("rm /etc/lightdm/lightdm.conf.d/90-test.conf")
+    vm.off()
+
+    step("Nobody signed in at the screen")
+    vm, up = start("third-start")
+    check("The server runs before anyone signs in", up and until(web.up, 90) and "i3" not in ssh("pgrep -x i3 -a"))
+    vm.pump(10)
+    vm.shot("login-screen")
+    web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
+    s, b = web.do("system.desktopSignIn", {"password": PASSWORD})
+    check("Signing in to the desktop from the browser", s == 200 and until(lambda: ssh("pgrep -x i3"), 60), b)
+    time.sleep(12)
+    s, b = web.do("system.desktopShare")
+    check("Remote desktop after signing in remotely", s == 200, "" if s == 200 else b)
+    vm.shot("signed-in-remotely")
+    print(ssh("journalctl -b -p err --no-pager | tail -40"))
+    vm.off()
+
+
+WORK.mkdir(parents=True, exist_ok=True)
+if not (WORK / "key").exists():
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(WORK / "key")], check=True)
+try:
+    menus()
+    if install():
+        use()
+except Exception as e:
+    import traceback
+    traceback.print_exc()
+    check("The test finished", False, e)
+report = "\n".join(["| Check | Result |", "| --- | --- |"] + [f"| {n} | {'Pass' if ok else '**Fail** ' + d.replace('|', '/').replace(chr(10), ' ')[:300]} |" for n, ok, d in results])
+(WORK / "report.md").write_text(report + "\n")
+print("\n" + report)
+sys.exit(0 if results and all(ok for _, ok, _ in results) else 1)

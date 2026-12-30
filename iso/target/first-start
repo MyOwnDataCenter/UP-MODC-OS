@@ -1,0 +1,67 @@
+#!/bin/bash
+# Finishes setting up My Own Data Center the first time this computer starts, by running MODC's
+# normal installer as the owner. up-modc-setup.service runs it as root, and again after a minute if
+# it fails. Everything it needs is normally on the disk already, so it works without a network.
+#   first-start              what the service runs
+#   first-start --terminal   the same in a terminal, as the owner, with questions (from "welcome")
+set -euo pipefail
+
+var=/var/lib/up-modc
+github=https://github.com/MyOwnDataCenter/UP-MODC-OS.git
+rule=/etc/sudoers.d/zz-up-modc-setup
+state() { printf '%s\n' "$1" >"$var/state"; }
+
+if [ "${1:-}" = --terminal ]; then
+	echo "Setting up My Own Data Center. It may ask for your password."
+	sudo systemctl stop up-modc-setup.service
+	OMARCHY_SERVER_REPO="$var/source" bash "$var/source/install.sh" --private && sudo /usr/local/lib/up-modc/first-start --finish
+	read -r -p "Press Enter to close. " _
+	exit
+fi
+[ "$(id -u)" = 0 ] || { echo "first-start is run by up-modc-setup.service" >&2; exit 1; }
+
+user=$(cat "$var/user")
+uid=$(id -u "$user")
+home=$(getent passwd "$user" | cut -d: -f6)
+app="$home/.local/share/omarchy-server/app"
+as_user() {
+	runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" SHELL=/bin/bash LANG=en_US.UTF-8 \
+		PATH=/usr/local/bin:/usr/bin XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"
+}
+answers() { curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:7780/; }
+
+finish() {
+	for _ in $(seq 1 60); do answers && break; sleep 1; done
+	answers || { echo "MODC was installed but does not answer yet" >&2; return 1; }
+	# From here on updates come from GitHub, like on any other MODC.
+	as_user git -C "$app" remote set-url origin "$github"
+	rm -rf "$var/source"
+	state ready
+	systemctl disable up-modc-setup.service
+	echo "My Own Data Center is ready"
+}
+if [ "${1:-}" = --finish ]; then finish; exit; fi
+
+state working
+trap 'rm -f "$rule"; [ "$(cat "$var/state")" = ready ] || state failed' EXIT
+
+# MODC runs as the owner's own services, which need that account's manager even before anyone signs in.
+loginctl enable-linger "$user"
+systemctl start "user@$uid.service"
+for _ in $(seq 1 30); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+
+if [ -x /usr/bin/node ] && [ -d "$app" ] && ! as_user node "$app/omarchyd/cli.mjs" has-owner --data "$home/.local/share/omarchy-server/omarchyd" >/dev/null 2>&1; then
+	echo "There is no owner account yet. The owner is asked for one after signing in." >&2
+	exit 0
+fi
+
+# The installer uses sudo. It may, without a password, only while this runs.
+tmp=$(mktemp)
+printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" >"$tmp"
+visudo -cqf "$tmp"
+install -m 0440 "$tmp" "$rule"
+rm -f "$tmp"
+
+as_user OMARCHY_SERVER_REPO="$var/source" bash "$var/source/install.sh" --private
+rm -f "$rule"
+finish

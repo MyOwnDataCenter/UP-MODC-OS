@@ -15,13 +15,14 @@ usage() {
 	cat <<'EOF'
 My Own Data Center installer
 
-  install.sh [--zfs] [--private|--public] [-h|--help]
+  install.sh [--zfs] [--private|--public] [--packages] [-h|--help]
 
 Options:
   --zfs       Build and install OpenZFS from the AUR (zfs-utils, zfs-dkms)
   --private   Firewall: only your home network and Tailscale can reach this server
               (the default on a new server; on an older one this closes its open rules)
   --public    Firewall: any address that can reach this server may connect
+  --packages  Only print the packages this computer still needs, and change nothing
   -h, --help  Show this help
 
 Environment:
@@ -36,11 +37,13 @@ EOF
 
 ZFS=0
 REACH=
+LIST_PACKAGES=0
 for arg in "$@"; do
 	case "$arg" in
 		--zfs) ZFS=1 ;;
 		--private) REACH=private ;;
 		--public) REACH=public ;;
+		--packages) LIST_PACKAGES=1 ;;
 		-h | --help) usage; exit 0 ;;
 		*) printf 'Unknown option: %s\n\n' "$arg" >&2; usage >&2; exit 2 ;;
 	esac
@@ -152,6 +155,10 @@ replace_lts_node() {
 if ! node_ok || ! system_node_ok || lts_node_installed; then
 	need_pkg nodejs
 	need_pkg npm
+fi
+if [ "$LIST_PACKAGES" = 1 ]; then
+	[ ${#need[@]} -eq 0 ] || printf '%s\n' "${need[@]}"
+	exit 0
 fi
 
 samba_in_step() { [ "$(pacman -Q samba smbclient libwbclient 2>/dev/null | awk '{print $2}' | sort -u | wc -l)" -le 1 ]; }

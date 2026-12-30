@@ -1,0 +1,16 @@
+[Unit]
+Description=Set up My Own Data Center (first start)
+After=network.target systemd-user-sessions.service systemd-logind.service
+ConditionPathExists=/var/lib/up-modc/source
+StartLimitIntervalSec=0
+
+[Service]
+# Not oneshot: the rest of the start-up doesn't wait for it.
+Type=exec
+ExecStart=/usr/local/lib/up-modc/first-start
+ExecStopPost=/usr/bin/rm -f /etc/sudoers.d/zz-up-modc-setup
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

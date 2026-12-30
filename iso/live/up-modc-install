@@ -1,0 +1,56 @@
+#!/bin/bash
+# Opens Up's guided installer when the ISO starts. MODC is added by the installer's last step.
+#   up-modc-install                     the guided installer
+#   up-modc-install --answers FILE ...  no questions; passed on to Up's install-unattended.sh. ERASES A DISK.
+set -euo pipefail
+
+SRC=/usr/local/share/up-modc/up
+# shellcheck disable=SC1091
+. /usr/local/share/up-modc/versions
+[ -d /run/archiso ] || { echo "This only runs from the installer USB or ISO." >&2; exit 1; }
+
+online() { ip route show default 2>/dev/null | grep -q .; }
+
+clear 2>/dev/null || true
+printf '\n  \033[1mUp MODC Server\033[0m\n  Up Linux %s with My Own Data Center %s\n\n' "$UP_MODC_UP_VERSION" "$UP_MODC_MODC_VERSION"
+echo "  Waiting for the network..."
+for _ in $(seq 1 30); do online && break; sleep 1; done
+if ! online; then
+	cat <<'EOF'
+
+  No network yet. Plug in a network cable and this carries on by itself.
+
+  For Wi-Fi: press Ctrl+Alt+F2, sign in as root (no password) and type
+      iwctl station wlan0 connect "YOUR NETWORK"
+  then come back with Ctrl+Alt+F1.
+EOF
+	while ! online; do sleep 2; done
+fi
+
+# The live system sets up pacman's keys after its clock has synced, which can take forever, and a
+# second gpg-agent blocks pacman-key. Up's own ISO clears both the same way (iso-live.sh).
+echo "  Preparing the package keys..."
+(
+	set +e
+	timeout 5 systemctl kill --signal=SIGKILL systemd-time-wait-sync.service
+	timeout 8 systemctl stop pacman-init.service
+	timeout 3 systemctl kill --signal=SIGKILL pacman-init.service
+	for unit in gpg-agent{,-browser,-extra,-ssh}@etc-pacman.d-gnupg.socket {dirmngr,keyboxd}@etc-pacman.d-gnupg.socket {gpg-agent,dirmngr,keyboxd}@etc-pacman.d-gnupg.service; do
+		systemctl mask "$unit"
+		timeout 3 systemctl stop "$unit"
+	done
+	gpgconf --homedir /etc/pacman.d/gnupg --kill all
+	mkdir -p /etc/systemd/system/pacman-init.service.d
+	printf '[Unit]\nAfter=\nAfter=etc-pacman.d-gnupg.mount\n' >/etc/systemd/system/pacman-init.service.d/no-ntp-wait.conf
+	systemctl daemon-reload
+	systemctl reset-failed pacman-init.service
+	systemctl start --no-block pacman-init.service
+) >/var/log/up-modc-keys.log 2>&1 || true
+
+# Up's scripts expect to be in /root/up.
+if [ ! -e /root/up ]; then ln -s "$SRC" /root/up; fi
+export UP_ROOT=/root/up
+cd /root/up
+if [ $# -gt 0 ]; then exec ./install-unattended.sh "$@"; fi
+./install.sh || true
+printf '\n  To restart this computer, type: reboot\n  To open the installer again, type: up-modc-install\n\n'
