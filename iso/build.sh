@@ -42,8 +42,11 @@ grep -q 'migrations/\*\.sh' "$tree/setup.sh" || { echo "Up's setup.sh no longer 
 if [ "$arch" = aarch64 ]; then
 	# Until Up itself has these. 900-modc.sh puts Joe's own files back when the install is done.
 	git -C "$tree" -c user.name=MODC -c user.email=modc@localhost am --quiet "$here/arm/up.patch"
-	sed -i 's|^Server = https://github.com/calledtoconstruct/up-pkgs/releases/.*|Server = file:///root/up/up-modc/pkgs|; s|^SigLevel = Required$|SigLevel = Optional TrustAll|' "$tree/configs/scripts/up-pkgs.sh"
-	grep -q '^Server = file:///root/up/up-modc/pkgs$' "$tree/configs/scripts/up-pkgs.sh" || { echo "Up's package repository step changed" >&2; exit 1; }
+	sed -i 's|^Server = https://github.com/calledtoconstruct/up-pkgs/releases/.*|Server = file:///var/lib/up-modc-pkgs|; s|^SigLevel = Required$|SigLevel = Optional TrustAll|' "$tree/configs/scripts/up-pkgs.sh"
+	# pacman downloads as a user of its own, which cannot look inside /root.
+	sed -i 's|^\tcat >>"\$conf" <<.EOF.$|\tif [ -d /root/up/up-modc/pkgs ]; then install -Dm644 -t /var/lib/up-modc-pkgs /root/up/up-modc/pkgs/*; fi\n&|' "$tree/configs/scripts/up-pkgs.sh"
+	grep -q 'install -Dm644 -t /var/lib/up-modc-pkgs' "$tree/configs/scripts/up-pkgs.sh" || { echo "Up's package repository step changed" >&2; exit 1; }
+	grep -q '^Server = file:///var/lib/up-modc-pkgs$' "$tree/configs/scripts/up-pkgs.sh" || { echo "Up's package repository step changed" >&2; exit 1; }
 	git -C "$tree" -c user.name=MODC -c user.email=modc@localhost commit --quiet -am "Packages from the ISO"
 fi
 

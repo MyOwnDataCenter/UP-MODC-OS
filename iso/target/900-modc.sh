@@ -49,6 +49,7 @@ EOF
 if [ "$(uname -m)" = aarch64 ] && [ -f "$here/up-commit" ]; then
 	# The ISO carried Joe's packages and a few changes for ARM. Both were only for installing.
 	sed -i '/^\[up-pkgs\]$/,/^SigLevel/d' /etc/pacman.conf
+	rm -rf /var/lib/up-modc-pkgs /var/lib/pacman/sync/up-pkgs.*
 	git -C /usr/local/share/up reset --quiet --hard "$(cat "$here/up-commit")" || warn "Up's own files were not put back"
 fi
 
