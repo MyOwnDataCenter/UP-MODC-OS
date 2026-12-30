@@ -190,7 +190,7 @@ def install():
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(WORK / "disk.qcow2"), "60G"], check=True)
     vm = VM("install", ["-cdrom", str(ISO), "-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe",
                         "-kernel", str(WORK / "boot/vmlinuz-linux"), "-initrd", str(WORK / "boot/initramfs-linux.img"),
-                        "-append", f"archisobasedir=arch {where} console=ttyS0,115200 systemd.mask=reflector.service"])
+                        "-append", f"archisobasedir=arch {where} console=ttyS0,115200 systemd.mask=reflector.service systemd.mask=getty@tty1.service"])
     try:
         vm.wait(["login:"], 300)
         vm.send("root")
