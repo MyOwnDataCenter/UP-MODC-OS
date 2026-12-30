@@ -1,0 +1,87 @@
+From 4d2e4c3ff0a637bae50ebd395a1313525652dc8b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 11:38:33 -0600
+Subject: [PATCH] Install on 64-bit ARM
+
+On aarch64, use the arm64 GRUB target, name Arch Linux ARM's kernel the way
+grub-mkconfig expects, and use stock Xorg, because XLibre has no ARM packages.
+---
+ configs/pacman/up-arm-kernel      |  4 ++++
+ configs/pacman/up-arm-kernel.hook | 10 ++++++++++
+ setup.sh                          | 21 ++++++++++++++++++++-
+ 3 files changed, 34 insertions(+), 1 deletion(-)
+ create mode 100755 configs/pacman/up-arm-kernel
+ create mode 100644 configs/pacman/up-arm-kernel.hook
+
+diff --git a/configs/pacman/up-arm-kernel b/configs/pacman/up-arm-kernel
+new file mode 100755
+index 0000000..41d24c9
+--- /dev/null
++++ b/configs/pacman/up-arm-kernel
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Gives Arch Linux ARM's kernel the name GRUB looks for.
++[ -f /boot/Image ] || exit 0
++cp -f /boot/Image /boot/vmlinuz-linux.new && mv -f /boot/vmlinuz-linux.new /boot/vmlinuz-linux
+diff --git a/configs/pacman/up-arm-kernel.hook b/configs/pacman/up-arm-kernel.hook
+new file mode 100644
+index 0000000..7c2451d
+--- /dev/null
++++ b/configs/pacman/up-arm-kernel.hook
+@@ -0,0 +1,10 @@
++[Trigger]
++Operation = Install
++Operation = Upgrade
++Type = Path
++Target = boot/Image
++
++[Action]
++Description = Naming the kernel for GRUB...
++When = PostTransaction
++Exec = /usr/local/lib/up/arm-kernel
+diff --git a/setup.sh b/setup.sh
+index e1b7362..af6d34e 100755
+--- a/setup.sh
++++ b/setup.sh
+@@ -160,6 +160,13 @@ EOF
+ 
+ xlibre_ok=false
+ xlibre_attempt=0
++if [ "$(uname -m)" != x86_64 ]; then
++  # XLibre publishes x86_64 packages only.
++  log_info "No XLibre packages for $(uname -m)"
++  run_and_log pacman-key --init || true
++  run_and_log pacman-key --populate || true
++  xlibre_attempt=3
++fi
+ while [ $xlibre_attempt -lt 3 ]; do
+   xlibre_attempt=$((xlibre_attempt + 1))
+   log_info "XLibre repository setup attempt $xlibre_attempt/3..."
+@@ -548,11 +555,23 @@ PARTITION_TABLE_TYPE="gpt"
+ 
+ # Install GRUB based on boot mode — essential: do not swallow failures
+ if [ "$BOOT_MODE" = "uefi" ]; then
+-    if ! run_and_log grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB; then
++    GRUB_TARGET=x86_64-efi
++    if [ "$(uname -m)" = aarch64 ]; then
++        GRUB_TARGET=arm64-efi
++        # Arch Linux ARM names its kernel /boot/Image, which grub-mkconfig does not look for.
++        install -Dm755 "$UP_ROOT/configs/pacman/up-arm-kernel" /usr/local/lib/up/arm-kernel
++        install -Dm644 "$UP_ROOT/configs/pacman/up-arm-kernel.hook" /etc/pacman.d/hooks/95-up-arm-kernel.hook
++        run_and_log /usr/local/lib/up/arm-kernel
++    fi
++    if ! run_and_log grub-install --target="$GRUB_TARGET" --efi-directory=/boot --bootloader-id=GRUB; then
+         log_error "GRUB EFI install failed — system may be unbootable"
+         exit 1
+     fi
+ else
++    if [ "$(uname -m)" != x86_64 ]; then
++        log_error "BIOS boot is only for x86_64. Start the installer in UEFI mode."
++        exit 1
++    fi
+     # DISK must come from .boot-config written by bootstrap
+     if [ -z "${DISK:-}" ]; then
+         log_error "DISK not set for BIOS GRUB install (missing .boot-config?)"
+-- 
+2.43.0
+

@@ -46,10 +46,18 @@ as_user tee "$home/.config/up/overrides/modc.conf" >/dev/null <<EOF
 exec --no-startup-id $lib/welcome
 EOF
 
+if [ "$(uname -m)" = aarch64 ] && [ -f "$here/up-commit" ]; then
+	# The ISO carried Joe's packages and a few changes for ARM. Both were only for installing.
+	sed -i '/^\[up-pkgs\]$/,/^SigLevel/d' /etc/pacman.conf
+	git -C /usr/local/share/up reset --quiet --hard "$(cat "$here/up-commit")" || warn "Up's own files were not put back"
+fi
+
 # Some computers forget the boot entry the installer adds. This file is where they look then.
-if [ -f /boot/EFI/GRUB/grubx64.efi ] && [ ! -e /boot/EFI/BOOT/BOOTX64.EFI ]; then
+efi=x64
+[ "$(uname -m)" != aarch64 ] || efi=aa64
+if [ -f "/boot/EFI/GRUB/grub$efi.efi" ] && [ ! -e "/boot/EFI/BOOT/BOOT${efi^^}.EFI" ]; then
 	mkdir -p /boot/EFI/BOOT
-	cp /boot/EFI/GRUB/grubx64.efi /boot/EFI/BOOT/BOOTX64.EFI
+	cp "/boot/EFI/GRUB/grub$efi.efi" "/boot/EFI/BOOT/BOOT${efi^^}.EFI"
 fi
 
 ok=1

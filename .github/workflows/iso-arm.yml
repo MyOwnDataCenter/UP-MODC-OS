@@ -1,0 +1,33 @@
+name: Installer ISO for ARM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm64]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arch Linux ARM's base system, checked against its signature
+        run: |
+          f=ArchLinuxARM-aarch64-latest.tar.gz
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "http://os.archlinuxarm.org/os/$f" -O "http://os.archlinuxarm.org/os/$f.sig"
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys 68B3537F39A313B3E574D06777193F152BDBE6A6
+          gpg --batch --verify "$f.sig" "$f"
+          docker import "$f" alarm
+      - name: Build
+        run: |
+          docker run --rm --privileged -v "$PWD:/w" -w /w alarm bash -c 'iso/arm/prepare.sh && OUT=/w/release iso/build.sh'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: up-modc-server-arm64-iso
+          path: release/*
+          retention-days: 30
+          compression-level: 0
