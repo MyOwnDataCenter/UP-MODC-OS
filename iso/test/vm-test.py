@@ -92,6 +92,8 @@ class VM:
                 if at >= 0:
                     self.buf = self.buf[at + len(n):]
                     return n
+            if "end Kernel panic" in self.buf:
+                raise RuntimeError(f"{self.name}: Linux stopped with a kernel panic")
             if self.p.poll() is not None:
                 raise RuntimeError(f"{self.name}: the virtual machine stopped")
         raise TimeoutError(f"{self.name}: no {needles} within {timeout}s; last: {self.buf[-300:]!r}")

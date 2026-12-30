@@ -82,7 +82,14 @@ if [ "$arch" = aarch64 ]; then
 	echo 'file_permissions["/usr/local/lib/up/arm-kernel"]="0:0:755"' >>"$P/profiledef.sh"
 	cp "$tree/configs/pacman/up-arm-kernel.hook" "$P/airootfs/etc/pacman.d/hooks/95-up-arm-kernel.hook"
 	sed -i -e "s/^bootmodes=.*/bootmodes=('uefi.systemd-boot')/" -e "/^ *'uefi.systemd-boot')$/d" "$P/profiledef.sh"
-	echo 'arch="aarch64"' >>"$P/profiledef.sh"
+	{
+		echo 'arch="aarch64"'
+		# Arch Linux ARM's kernel cannot read squashfs made with xz's extra filters for x86 and arm64 code.
+		echo "airootfs_image_tool_options=('-comp' 'xz' '-b' '1M' '-Xdict-size' '1M')"
+		# Show the start-up on the screen, not only on a serial port that a Mac's virtual machine may not have.
+		echo 'kernel_params_aarch64="${kernel_params_aarch64:-} console=tty0"'
+	} >>"$P/profiledef.sh"
+	sed -i 's/ memdisk / /' "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
 fi
 for pkg in git gptfdisk tmux; do grep -qx "$pkg" "$packages" || echo "$pkg" >>"$packages"; done
 cat >>"$P/airootfs/root/.zlogin" <<'EOF'
