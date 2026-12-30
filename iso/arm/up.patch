@@ -1,4 +1,4 @@
-From 4d2e4c3ff0a637bae50ebd395a1313525652dc8b Mon Sep 17 00:00:00 2001
+From 18dc91822397f98a3f4aad771605d2e286bf9d31 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 11:38:33 -0600
 Subject: [PATCH] Install on 64-bit ARM
@@ -8,8 +8,9 @@ grub-mkconfig expects, and use stock Xorg, because XLibre has no ARM packages.
 ---
  configs/pacman/up-arm-kernel      |  4 ++++
  configs/pacman/up-arm-kernel.hook | 10 ++++++++++
+ configs/scripts/package-groups.sh |  5 +++++
  setup.sh                          | 21 ++++++++++++++++++++-
- 3 files changed, 34 insertions(+), 1 deletion(-)
+ 4 files changed, 39 insertions(+), 1 deletion(-)
  create mode 100755 configs/pacman/up-arm-kernel
  create mode 100644 configs/pacman/up-arm-kernel.hook
 
@@ -39,6 +40,22 @@ index 0000000..7c2451d
 +Description = Naming the kernel for GRUB...
 +When = PostTransaction
 +Exec = /usr/local/lib/up/arm-kernel
+diff --git a/configs/scripts/package-groups.sh b/configs/scripts/package-groups.sh
+index 8486c3c..80f925e 100755
+--- a/configs/scripts/package-groups.sh
++++ b/configs/scripts/package-groups.sh
+@@ -18,6 +18,11 @@ PACKAGE_GROUPS_LOADED=1
+ # These are the core packages needed to get the system bootable
+ BOOTSTRAP_PACKAGES="base linux linux-firmware networkmanager git sudo"
+ BOOTSTRAP_PACKAGE_COUNT=6
++# Arch Linux ARM names its kernel differently and signs with its own keys.
++if [ "$(uname -m)" = aarch64 ]; then
++	BOOTSTRAP_PACKAGES="base linux-aarch64 linux-firmware networkmanager git sudo archlinuxarm-keyring"
++	BOOTSTRAP_PACKAGE_COUNT=7
++fi
+ 
+ # Essential packages - installation failure stops the process
+ # These are required for a functional desktop environment
 diff --git a/setup.sh b/setup.sh
 index e1b7362..af6d34e 100755
 --- a/setup.sh

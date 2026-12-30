@@ -275,7 +275,7 @@ def install():
         if EXISTING:
             vm.send("rm -rf /usr/local/share/up-modc/up/up-modc /usr/local/share/up-modc/up/migrations/900-modc.sh")
         vm.send("up-modc-install --answers /tmp/answers; echo INSTALLER_EXIT=$?")
-        got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 5400)
+        got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 14400 if ARM else 5400)
         if not check("Up installs from the ISO", got.endswith("OK")):
             vm.wait(["INSTALLER_EXIT=1"], 30)
             for line in ["clear; tail -40 /var/log/up/install.log", "sgdisk --version; pacman -Q gptfdisk popt; lsblk; dmesg | tail -15",

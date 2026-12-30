@@ -73,7 +73,7 @@ if [ "$arch" = aarch64 ]; then
 		case "$pkg" in '' | '#'* | linux | syslinux | archinstall | *-ucode | memtest86* | edk2-shell | refind) continue ;; esac
 		if pacman -Sp --print-format %n "$pkg" >/dev/null 2>&1; then echo "$pkg"; else echo "Not for ARM: $pkg" >&2; fi
 	done <"$P/packages.x86_64" >"$packages"
-	echo linux-aarch64 >>"$packages"
+	printf "%s\n" linux-aarch64 archlinuxarm-keyring >>"$packages"
 	rm "$P/packages.x86_64"
 	cp /etc/pacman.conf "$P/pacman.conf"
 	rm -f "$P/airootfs/etc/pacman.d/hooks/uncomment-mirrors.hook"
