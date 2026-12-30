@@ -6,6 +6,7 @@
 Needs KVM, qemu-system-x86_64, OVMF, xorriso and ssh. Nothing on this computer is changed.
 Leaves WORKDIR/report.md, screenshots (*.png) and logs.
 """
+import base64
 import http.cookiejar
 import json
 import os
@@ -92,6 +93,10 @@ class VM:
 
     def shot(self, name):
         self.monitor(f"screendump {WORK / (name + '.png')} -f png")
+        # Also in the log, small, so the pictures can be seen without downloading anything.
+        small = WORK / f"{name}.jpg"
+        if shutil.which("convert") and subprocess.run(["convert", str(WORK / f"{name}.png"), "-resize", "1000x", "-quality", "55", str(small)]).returncode == 0:
+            print(f"::group::Picture {name}\nPICTURE {name} {base64.b64encode(small.read_bytes()).decode()}\n::endgroup::", flush=True)
 
     def off(self):
         try:
@@ -198,6 +203,11 @@ def install():
         vm.send("up-modc-install --answers /tmp/answers; echo INSTALLER_EXIT=$?")
         got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 5400)
         if not check("Up installs from the ISO", got.endswith("OK")):
+            vm.wait(["INSTALLER_EXIT=1"], 30)
+            for line in ["clear; tail -40 /var/log/up/install.log", "sgdisk --version; pacman -Q gptfdisk popt; lsblk; dmesg | tail -15",
+                         "sgdisk -n 1:0:+512M -t 1:EF00 /dev/vda; echo rc=$?", "sgdisk -p /dev/vda; mount | grep -c /mnt"]:
+                vm.send(line)
+                vm.pump(6)
             return False
         # Only for this test: a way in, and the desktop signed in without a person.
         pub = (WORK / "key.pub").read_text().strip()
@@ -319,9 +329,9 @@ WORK.mkdir(parents=True, exist_ok=True)
 if not (WORK / "key").exists():
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(WORK / "key")], check=True)
 try:
-    menus()
     if install():
         use()
+    menus()
 except Exception as e:
     import traceback
     traceback.print_exc()

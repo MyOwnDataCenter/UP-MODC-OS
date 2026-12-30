@@ -2,12 +2,17 @@ name: Installer ISO
 
 on:
   workflow_dispatch:
+    inputs:
+      run:
+        description: Try the ISO from this earlier run instead of building a new one (its number)
+        required: false
   push:
     branches: [main]
-    paths: ['iso/**', '.github/workflows/iso.yml', 'install.sh']
+    paths: ['iso/**', '!iso/test/**', 'install.sh']
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: iso-${{ github.ref }}
@@ -15,6 +20,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !inputs.run }}
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
@@ -40,6 +46,7 @@ jobs:
   try:
     name: Install it in a virtual machine
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.run) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -48,10 +55,12 @@ jobs:
         with:
           name: up-modc-server-iso
           path: release
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Get a virtual machine
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf xorriso
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf xorriso imagemagick
           sudo chmod 666 /dev/kvm
           df -h . /mnt
       - name: Install, start and use it
