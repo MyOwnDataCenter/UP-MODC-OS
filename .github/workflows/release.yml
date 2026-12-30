@@ -1,0 +1,38 @@
+name: Publish a test release
+
+# Puts an ISO that an earlier "Installer ISO" run built, and that passed its tests, on the Releases page.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of the Installer ISO run that built it
+        required: true
+      tag:
+        description: Name of the release, for example test-1.0.1C
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: up-modc-server-iso
+          path: release
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          (cd release && sha256sum -c up-modc-server.iso.sha256)
+          commit=$(sed -n 's/^MODC .*(\([0-9a-f]*\))$/\1/p' release/versions.txt)
+          { cat iso/RELEASE.md; printf '\n### Versions\n```\n'; cat release/versions.txt; printf 'SHA-256 '; cut -d' ' -f1 release/up-modc-server.iso.sha256; printf '```\n'; } >notes.md
+          gh release create "$TAG" release/up-modc-server.iso release/up-modc-server.iso.sha256 \
+            --prerelease --target "$commit" --title "Up MODC Server ${TAG#test-} (test version)" --notes-file notes.md
