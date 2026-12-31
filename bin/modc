@@ -2,6 +2,8 @@
 # modc: check, open, start, stop and restart My Own Data Center on this machine.
 #   modc              status and address
 #   modc app          open the server in its own window
+#   modc get [WORDS | FILE]  find and install Linux apps: Arch, Flathub, AUR, AppImage (Up Linux)
+#   modc mode [keyboard | mouse]  how the desktop works (Up Linux)
 #   modc open [PAGE | KIND ID]  open the web app, one of its pages, or one app or machine
 #   modc restart      restart both services (also: start, stop)
 #   modc logs [-f]    recent log lines, including the desktop screen sharing (follow with -f)
@@ -188,6 +190,16 @@ EOS
 	fi
 
 	"$0" widget off >/dev/null 2>&1 || true
+	if [ "$UP_LINUX" = 1 ]; then
+		mode_conf="${XDG_CONFIG_HOME:-$HOME/.config}/up/overrides/modc-mode.conf"
+		if [ -f "$mode_conf" ]; then
+			"$0" mode keyboard >/dev/null 2>&1
+			rm -f "$mode_conf"
+			i3-msg reload >/dev/null 2>&1
+		fi
+		rm -f "${LAUNCHERS%/applications}/mime/packages/modc-get.xml"
+		update-mime-database "${LAUNCHERS%/applications}/mime" >/dev/null 2>&1
+	fi
 	rm -rf "$BASE/app" "$BASE/install.log" "$BASE/.widget-offered"
 	if [ "$purge" = 1 ]; then
 		# App folders can belong to the apps' own user ids, so they go through podman, as the server does.
@@ -228,7 +240,7 @@ EOS
 	rm -f "$UNIT_DIR/omarchyd.service" "$UNIT_DIR/omarchy-server-web.service" "$UNIT_DIR/omarchy-server-desktop.service"
 	systemctl --user daemon-reload
 	systemctl --user reset-failed >/dev/null 2>&1
-	rm -f "$LAUNCHERS/omarchy-server.desktop" "$LAUNCHERS/omarchy-server-browser.desktop" "$LAUNCHERS/omarchy-server-restart.desktop"
+	rm -f "$LAUNCHERS/omarchy-server.desktop" "$LAUNCHERS/omarchy-server-browser.desktop" "$LAUNCHERS/omarchy-server-restart.desktop" "$LAUNCHERS/modc-get.desktop" "$LAUNCHERS/modc-mode.desktop"
 	rm -f "${LAUNCHERS%/applications}"/icons/hicolor/{192x192,512x512}/apps/modc.png "$UNIT_DIR/podman-restart.service.d/modc-network.conf"
 	rmdir "$UNIT_DIR/podman-restart.service.d" 2>/dev/null
 	rm -rf "${LAUNCHERS%/applications}/modc-app" "${XDG_CACHE_HOME:-$HOME/.cache}/modc-app"
@@ -261,6 +273,8 @@ usage() {
 modc: check, open, start, stop and restart My Own Data Center on this machine.
   modc              status and address
   modc app          open the server in its own window
+  modc get [WORDS | FILE]  find and install Linux apps (Up Linux)
+  modc mode [keyboard | mouse]  how the desktop works (Up Linux)
   modc open [PAGE | KIND ID]  open the web app, one of its pages, or one app or machine
   modc restart      restart both services (also: start, stop)
   modc logs [-f|--follow] [-n N] [--since TIME]  recent log lines
@@ -309,6 +323,10 @@ case "$cmd" in
 	app)
 		no_extra_args app "$@"
 		exec /usr/bin/python3 "$(dirname "$(readlink -f "$0")")/modc-app"
+		;;
+	get | mode)
+		[ "$UP_LINUX" = 1 ] || { echo "modc $cmd is for Up Linux."; exit 1; }
+		exec /usr/bin/python3 "$(dirname "$(readlink -f "$0")")/modc-$cmd" "$@"
 		;;
 	open)
 		if wants_help "$@"; then usage open; exit 0; fi

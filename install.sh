@@ -49,7 +49,7 @@ for arg in "$@"; do
 	esac
 done
 
-INSTALLER_REVISION=12
+INSTALLER_REVISION=13
 
 FROM_APP="${OMARCHY_SERVER_FROM_APP:-0}"
 
@@ -142,7 +142,7 @@ if [ "$LIST_PACKAGES" != 1 ] && [ "$FROM_APP" != 1 ] && no_new_privileges; then 
 # Up Linux: Arch with X11, i3 and LightDM. Its screen is shared with x11vnc; Omarchy's with wayvnc.
 UP_UPDATE="${UP_ROOT:-/usr/local/share/up}/bin/up-update"
 on_up() { [ -f "$UP_UPDATE" ] && ! command -v omarchy >/dev/null 2>&1; }
-if on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1"; else screen_pkg=wayvnc; app_pkgs=""; fi
+if on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1 flatpak xdg-desktop-portal-gtk mesa-utils"; else screen_pkg=wayvnc; app_pkgs=""; fi
 
 # Up's own updater, so its snapshot and migrations run. With -y it restarts the computer by itself
 # after a kernel update, which would cut this installer off, so the restart is asked for at the end
@@ -221,6 +221,9 @@ if [ ${#need[@]} -gt 0 ] || ! samba_in_step; then
 			sudo pacman -Syu --needed --noconfirm "${need[@]}" || die "The packages couldn't be installed (see above). Run 'up-update', then run this installer again."
 		fi
 		rm -f "$update_log"
+		# Up's updater works on your settings as root, and can leave the cache folder root's. Every program
+		# that keeps something there then fails, starting with the terminal's prompt.
+		if [ -d "$HOME/.cache" ] && [ ! -O "$HOME/.cache" ]; then sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache" || true; fi
 		if [ "$had_modules" = 1 ] && ! kernel_modules; then
 			say "Linux itself was updated. Restart this computer, then run this installer again to finish."
 			exit 0
@@ -465,6 +468,60 @@ Icon=modc
 Terminal=false
 Categories=System;
 EOF
+fi
+if on_up; then
+	chmod +x "$APP/bin/modc-get" "$APP/bin/modc-mode"
+	cat >"$APPS/modc-get.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Get Apps
+Comment=Find, install and remove Linux apps
+Keywords=install;software;package;store;flatpak;appimage;aur;
+Exec=$HOME/.local/bin/modc get %f
+Icon=system-software-install
+Terminal=false
+StartupWMClass=modc-get
+Categories=System;PackageManager;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;application/x-alpm-package;application/vnd.flatpak.ref;application/vnd.flatpak;application/vnd.debian.binary-package;application/x-rpm;
+EOF
+	cat >"$APPS/modc-mode.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Mouse or Keyboard Mode
+Comment=Choose how the desktop works
+Keywords=mouse;keyboard;tiling;taskbar;
+Exec=$HOME/.local/bin/modc mode
+Icon=preferences-desktop
+Terminal=false
+Categories=Settings;
+EOF
+	# Opening a downloaded Arch package. The other kinds are known already.
+	mime="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
+	mkdir -p "$mime/packages"
+	cat >"$mime/packages/modc-get.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+	<mime-type type="application/x-alpm-package">
+		<comment>Arch Linux package</comment>
+		<glob pattern="*.pkg.tar.zst" weight="80"/>
+		<glob pattern="*.pkg.tar.xz" weight="80"/>
+	</mime-type>
+</mime-info>
+EOF
+	update-mime-database "$mime" >/dev/null 2>&1 || true
+	update-desktop-database "$APPS" >/dev/null 2>&1 || true
+	for kind in application/vnd.appimage application/x-iso9660-appimage application/x-alpm-package application/vnd.flatpak.ref application/vnd.flatpak application/vnd.debian.binary-package application/x-rpm; do
+		[ -n "$(xdg-mime query default "$kind" 2>/dev/null)" ] || xdg-mime default modc-get.desktop "$kind" >/dev/null 2>&1 || true
+	done
+	# Up looks for software graphics with glxinfo, from mesa-utils, and doesn't bring it. Without it a virtual
+	# machine gets effects that leave windows half painted. This lets Up look again, once, at the next sign-in.
+	if command -v glxinfo >/dev/null 2>&1 && [ ! -e "$BASE/.compositor-checked" ]; then
+		rm -f "$HOME/.config/up/compositor-capability"
+		touch "$BASE/.compositor-checked"
+	fi
+	# Shortcuts for My Own Data Center and Get Apps. A mode that was chosen before stays.
+	/usr/bin/python3 "$APP/bin/modc-mode" --init || true
+	i3-msg reload >/dev/null 2>&1 || true
 fi
 cat >"$APPS/omarchy-server-restart.desktop" <<EOF
 [Desktop Entry]

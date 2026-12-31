@@ -171,7 +171,7 @@ def as_user(cmd):
 
 def keys(vm, text):
     """Types on the virtual keyboard, like a person at the computer."""
-    names = {" ": "spc", "-": "minus", "/": "slash", ".": "dot", "\n": "ret"}
+    names = {" ": "spc", "-": "minus", "/": "slash", ".": "dot", ";": "semicolon", "\n": "ret"}
     with socket.socket(socket.AF_UNIX) as s:
         s.connect(str(vm.mon))
         for c in text:
@@ -247,7 +247,8 @@ def install():
             return False
         # Only for this test: a way in, and the desktop signed in without a person.
         pub = (WORK / "key.pub").read_text().strip()
-        for line in ["mkdir -p -m 700 /mnt/root/.ssh", f"echo '{pub}' >/mnt/root/.ssh/authorized_keys", "arch-chroot /mnt systemctl enable sshd",
+        # Up 0.6.9's updater refuses root over SSH, as it should. This test signs in that way all the same.
+        for line in ["mkdir -p /mnt/etc/ssh/sshd_config.d", "echo 'PermitRootLogin prohibit-password' >/mnt/etc/ssh/sshd_config.d/00-test.conf", "mkdir -p -m 700 /mnt/root/.ssh", f"echo '{pub}' >/mnt/root/.ssh/authorized_keys", "arch-chroot /mnt systemctl enable sshd",
                      "mkdir -p /mnt/etc/lightdm/lightdm.conf.d",
                      f"printf '[Seat:*]\\nautologin-user={USER}\\nautologin-session=i3-up\\nuser-session=i3-up\\n' >/mnt/etc/lightdm/lightdm.conf.d/90-test.conf",
                      f"arch-chroot /mnt groupadd -f -r autologin; arch-chroot /mnt gpasswd -a {USER} autologin",
@@ -269,7 +270,19 @@ def start(name):
     vm = VM(name, ["-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe"])
     t = time.time()
     if not until(lambda: (vm.pump(1), ssh("true", 15, ok=True))[1], 240):
+        # The desktop may be there all the same. Ask it, on its own screen, what is wrong.
+        with socket.socket(socket.AF_UNIX) as m:
+            m.connect(str(vm.mon))
+            m.sendall(b"sendkey meta_l-ret\n")
+            time.sleep(4)
+        keys(vm, "sudo true\n")
+        time.sleep(2)
+        keys(vm, PASSWORD + "\n")
+        time.sleep(2)
+        keys(vm, "clear; ip -br a; ip r; systemctl is-active sshd ufw NetworkManager; sudo ufw status numbered; sudo journalctl -b -u sshd -n 6 --no-pager -o cat; ss -ltn\n")
+        time.sleep(6)
         vm.shot(f"{name}-no-ssh")
+        print("MODC's port answers:", Web().up(), flush=True)
         check(f"{name}: the new system starts", False)
         return vm, False
     print(f"started after {time.time() - t:.0f}s", flush=True)
@@ -311,8 +324,11 @@ def use():
     step("Desktop and app window")
     window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
     check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
-    time.sleep(8)
+    time.sleep(12)
+    # On top of it: the question whether to work with the keyboard or the mouse.
     vm.shot("app-window")
+    check("It asks about the keyboard or the mouse", ssh("pgrep -f 'upquick --pick How do you want to work'"))
+    ssh(as_user("xdotool key Escape"))
     s, b = web.do("system.desktopShare")
     check("Remote desktop starts", s == 200 and ssh("test -S /run/user/1000/omarchy-server/desktop-vnc.sock", ok=True), "" if s == 200 else b)
     check("Remote desktop opens no network port", not re.search(r":59\d\d\s", ports := ssh("ss -Hltnp | awk '{print $4, $6}'") + " "), "" if not re.search(r":59\d\d\s", ports) else ports)
@@ -333,6 +349,48 @@ def use():
     # What up-update does to Up's folder.
     left = ssh("cd /usr/local/share/up && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; git fetch -q --prune origin; git reset -q --hard origin/main && git clean -fdq; ls configs/themes/*.toml | wc -l; git status --porcelain | wc -l")
     check("The themes stay when Up updates itself", left.split()[-2:] == ["48", "0"], left)
+
+    step("Mouse mode and Get Apps")
+    modc = f"/home/{USER}/.local/bin/modc"
+    ssh(as_user(f"{modc} mode mouse"))
+    time.sleep(5)
+    ssh(as_user("i3-msg 'workspace 3; exec alacritty; exec thunar'"))
+    time.sleep(6)
+    vm.shot("mouse-mode")
+    look = ssh(f"cat /home/{USER}/.config/picom/capability.conf; runuser -u {USER} -- env DISPLAY=:0 glxinfo -B | grep -i renderer")
+    check("Up sees that this machine has no graphics card", "xrender" in look, look)
+    check("Mouse mode shows one taskbar", ssh("pgrep -fc 'modc-mode --taskbar'") == "1")
+    check("New windows float in mouse mode", '"floating":"user_on"' in ssh(as_user("i3-msg -t get_tree")) or '"floating":"auto_on"' in ssh(as_user("i3-msg -t get_tree")))
+    found = ssh(as_user(f"{modc} get --search gimp"), 60)
+    stores = [name for name in ("arch", "flathub", "aur") if re.search(rf"^{name} ", found, re.M)]
+    check("Get Apps finds an app in all three stores", stores == ["arch", "flathub", "aur"], stores if len(stores) == 3 else found[-600:])
+    # Someone at the screen types the sudo password and the answers. Here a rule and `yes` do.
+    ssh(f"echo '{USER} ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/zzz-test")
+    ssh(as_user(f"yes | {modc} get --install arch cowsay >/tmp/get-arch 2>&1"), 900)
+    check("It installs an Arch package", ssh("pacman -Q cowsay", ok=True), ssh("tail -5 /tmp/get-arch"))
+    ssh(as_user(f"yes | {modc} get --remove arch cowsay >/tmp/get-rm 2>&1"), 300)
+    check("And removes it", not ssh("pacman -Q cowsay", ok=True), ssh("tail -5 /tmp/get-rm"))
+    machine = ssh("uname -m")
+    ssh(as_user(f"yes | {modc} get --file https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-{machine}.AppImage >/tmp/get-image 2>&1"), 600)
+    check("It adds an AppImage to the menu", ssh(f"grep -l '^Name=appimagetool' /home/{USER}/.local/share/applications/modc-appimage-*.desktop && ls /home/{USER}/Applications/*.AppImage", ok=True), ssh("tail -5 /tmp/get-image"))
+    # Flatpak answers "no" by itself when there is no terminal, so it gets one.
+    ssh(as_user(f"(while sleep 2; do echo y; done) | script -qfec '{modc} get --install flathub com.github.tchx84.Flatseal' /dev/null >/tmp/get-flat 2>&1"), 1500)
+    check("It installs an app from Flathub, and it is in the menu", ssh(f"test -e /home/{USER}/.local/share/applications/com.github.tchx84.Flatseal.desktop", ok=True), ssh("tail -5 /tmp/get-flat"))
+    ssh(as_user(f"(yes n | head -1; yes) | {modc} get --install aur pacman-cleanup-hook >/tmp/get-aur 2>&1"), 1500)
+    check("It builds and installs a package from the AUR", ssh("pacman -Q pacman-cleanup-hook", ok=True), ssh("tail -15 /tmp/get-aur"))
+    ssh("rm -f /etc/sudoers.d/zzz-test")
+    for kind, name in (("x-alpm-package", "a.pkg.tar.zst"), ("x-rpm", "a.rpm"), ("vnd.appimage", "a.AppImage")):
+        print(name, ssh(as_user(f"echo x >/tmp/{name}; xdg-mime query filetype /tmp/{name}")))
+    check("A downloaded package opens in Get Apps", ssh(as_user("xdg-mime query default application/x-alpm-package")) == "modc-get.desktop")
+    ssh(as_user(f"i3-msg 'workspace 4; exec {modc} get gimp'"))
+    time.sleep(12)
+    vm.shot("get-apps")
+    ssh(as_user(f"{modc} mode keyboard"))
+    time.sleep(3)
+    check("Keyboard mode puts the taskbar away", ssh("pgrep -fc 'modc-mode --taskbar'") == "0")
+    ssh(as_user("i3-msg 'workspace 3'"))
+    time.sleep(2)
+    vm.shot("keyboard-mode")
 
     step("App Store")
     for app in APPS:
@@ -429,6 +487,7 @@ def existing():
             until(lambda: ssh("test -S /run/user/1000/bus", ok=True), 120)
         check("It leaves the terminal that blocks sudo", "continues in one that can" in said)
         check("The one-line install finishes", code == 0 and "My Own Data Center is running" in said, f"exit {code}")
+        check("The cache folder still belongs to the owner", ssh(f"stat -c %U /home/{USER}/.cache") == USER)
         check("Up's updater went through", "Up's updater stopped before its end" not in said)
         print("Up", ssh("cat /usr/local/share/up/version"))
         web = Web()
