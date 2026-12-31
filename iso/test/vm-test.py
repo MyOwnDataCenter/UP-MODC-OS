@@ -225,9 +225,9 @@ def guided(uefi, encrypted=False):
             # An encrypted computer waits for its password at every start.
             if encrypted and time.time() - t > 90:
                 keys(vm, DISK_PASSWORD + "\n")
-                vm.pump(10)
+                vm.pump(20)
             return web.up()
-        up = until(there, 1500, 5)
+        up = until(there, 900 if encrypted else 1500, 5)
         vm.shot(f"{name}-installed")
         check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the last answer")
         s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})

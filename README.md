@@ -25,7 +25,7 @@ It downloads Up's and MODC's packages while it installs, so it needs the interne
 to encrypt the disk. An encrypted computer waits for its disk password at every start, so a server doesn't come back by
 itself after a power cut. There is no mirrored system drive.
 
-How it works: the ISO is Arch's own live system with an unchanged copy of Up, at the version in `iso/up.lock`.
+How it works: the ISO is Arch's own live system with Up at the version in `iso/up.lock` and one fix (`iso/up-encrypted-disk.patch`).
 Up's setup ends by running its `migrations`, and the ISO adds one there, `iso/target/900-modc.sh`, that puts MODC
 in. `iso/build.sh` builds it on Arch. GitHub builds it, then `iso/test/vm-test.py` installs it in a virtual
 machine and uses it: the first start, signing in, remote desktop, two apps from the App Store, a restart, and

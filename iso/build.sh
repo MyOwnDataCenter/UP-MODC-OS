@@ -39,6 +39,7 @@ for f in install.sh install-unattended.sh bootstrap.sh setup.sh configs/scripts/
 done
 grep -q 'migrations/\*\.sh' "$tree/setup.sh" || { echo "Up's setup.sh no longer runs migrations, which is where MODC is added" >&2; exit 1; }
 
+<<<<<<< HEAD
 if [ "$arch" = aarch64 ]; then
 	# Until Up itself has these. 900-modc.sh puts Joe's own files back when the install is done.
 	git -C "$tree" -c user.name=MODC -c user.email=modc@localhost am --quiet "$here/arm/up.patch"
@@ -51,6 +52,15 @@ if [ "$arch" = aarch64 ]; then
 fi
 
 # --- MODC rides along as one more step at the end of Up's setup. No file of Up's is changed.
+=======
+# Up 0.6.9 installs an encrypted disk that never starts. Until Up has this fix, the installer here has it.
+# 900-modc.sh puts Joe's own files back when the install is done, so up-update goes on as usual.
+if ! grep -q 'sd-encrypt' "$tree/configs/scripts/disk-encrypt.sh"; then
+	git -C "$tree" -c user.name=MODC -c user.email=modc@localhost am --quiet "$here/up-encrypted-disk.patch"
+fi
+
+# --- MODC rides along as one more step at the end of Up's setup.
+>>>>>>> main
 install -Dm755 "$here/target/900-modc.sh" "$tree/migrations/900-modc.sh"
 install -d "$tree/up-modc"
 install -m755 "$here/target/first-start" "$here/target/welcome" "$tree/up-modc/"
@@ -58,10 +68,14 @@ install -m644 "$here/target/up-modc-setup.service" "$tree/up-modc/"
 printf '/migrations/900-modc.sh\n/up-modc/\n' >>"$tree/.git/info/exclude"
 [ -z "$(git -C "$tree" status --porcelain)" ] || { echo "Up's files were changed:" >&2; git -C "$tree" status --short >&2; exit 1; }
 git -c safe.directory='*' clone --quiet --depth 1 "file://$root" "$tree/up-modc/source"
+<<<<<<< HEAD
 if [ "$arch" = aarch64 ]; then
 	cp -rL /opt/up-pkgs "$tree/up-modc/pkgs"
 	printf '%s\n' "$UP_COMMIT" >"$tree/up-modc/up-commit"
 fi
+=======
+printf '%s\n' "$UP_COMMIT" >"$tree/up-modc/up-commit"
+>>>>>>> main
 
 # --- The live system
 printf 'UP_MODC_UP_VERSION=%s\nUP_MODC_MODC_VERSION=%s\n' "$up_version" "$modc_version" >"$P/airootfs/usr/local/share/up-modc/versions"
