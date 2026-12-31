@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url'
 import {createApps} from '../omarchyd/apps.mjs'
 import {createHelper, lightdmSignInConfig} from '../helper/helper.mjs'
 import {parseThemeColors} from '../omarchyd/omarchy-theme.mjs'
-import {detectUp, findXSession, lockUpDesktop, shareArgs, startUpShare} from '../omarchyd/up-desktop.mjs'
+import {detectUp, findXSession, lockUpDesktop, shareArgs, startUpShare, runInUpSession} from '../omarchyd/up-desktop.mjs'
 import {createUpTheme} from '../omarchyd/up-theme.mjs'
 import {offerPlugins, toolsFor} from '../omarchyd/assistant/tools.mjs'
 import {installerPackages} from '../omarchyd/updater.mjs'
@@ -379,4 +379,10 @@ test('Omarchy’s colour themes for Up are complete, bring no pictures and keep 
 		assert.ok(colors.background && colors.foreground && colors.accent, file)
 		assert.equal(Object.keys(colors.palette).length, 8, file)
 	}
+})
+
+test('a theme switch on a slow computer is not stopped halfway', async () => {
+	let given
+	await runInUpSession('/x/bin/up-switch-theme', ['--theme', 'nord'], {home: '/home/casey', find: async () => null, exec: async (_cmd, _args, options) => ((given = options), {ok: true, out: ''})})
+	assert.ok(given.timeout >= 600_000)
 })
