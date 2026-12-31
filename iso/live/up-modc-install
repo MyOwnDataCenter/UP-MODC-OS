@@ -51,6 +51,9 @@ echo "  Preparing the package keys..."
 if [ ! -e /root/up ]; then ln -s "$SRC" /root/up; fi
 export UP_ROOT=/root/up
 cd /root/up
+pkill -f /usr/local/bin/hand-over-password 2>/dev/null || true
+rm -rf /tmp/up-state
+/usr/local/bin/hand-over-password </dev/null >/dev/null 2>&1 &
 if [ $# -gt 0 ]; then exec ./install-unattended.sh "$@"; fi
 ./install.sh || true
 printf '\n  To restart this computer, type: reboot\n  To open the installer again, type: up-modc-install\n\n'

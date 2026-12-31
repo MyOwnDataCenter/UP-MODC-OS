@@ -310,7 +310,9 @@ def link_flatpaks(exports=None, launchers=None):
 
 def ready_yay():
     if shutil.which("yay"):
-        return True
+        # Building needs these. They are asked for only when something is missing.
+        have = set(output("pacman", "-Qq", "base-devel", "git").split())
+        return have >= {"base-devel", "git"} or do("sudo", "pacman", "-S", "--needed", "base-devel", "git")
     say("Adding yay, the program that builds AUR packages")
     script = os.path.join(UP_ROOT, "configs/scripts/install-yay.sh")
     log = "/var/log/up/install.log"

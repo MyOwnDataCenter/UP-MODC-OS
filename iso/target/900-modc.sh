@@ -70,9 +70,13 @@ if [ "$ok" = 1 ]; then
 	[ -z "$missing" ] || { warn "still missing: ${missing//$'\n'/ }"; ok=0; }
 
 	say "creating your account"
-	if [ -f "$STATE/password_$user.answer" ]; then
-		head -n 1 "$STATE/password_$user.answer" | as_user node "$base/app/omarchyd/cli.mjs" create-owner --password-stdin --data "$base/omarchyd" ||
+	# Up deletes its password file. The live system hands the password over once, through a pipe.
+	if [ -p "$STATE/modc-owner" ]; then
+		timeout 20 head -n 1 "$STATE/modc-owner" | as_user node "$base/app/omarchyd/cli.mjs" create-owner --password-stdin --data "$base/omarchyd" ||
 			{ warn "the account was not created; you will be asked for it after the first start"; ok=0; }
+	else
+		warn "the password did not arrive; you will be asked for one after the first start"
+		ok=0
 	fi
 fi
 rm -rf "$here" /root/up/migrations/900-modc.sh

@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 ISO, WORK = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-USER, PASSWORD = "casey", "first-Start-42"
+USER, PASSWORD, DISK_PASSWORD = "casey", "first-Start-42", "open-the-disk-42"
 SSH, WEB = 22022, 17780
 CODE = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd"]) if p.exists())
 VARS = next(p for p in map(Path, ["/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"]) if p.exists())
@@ -180,10 +180,10 @@ def keys(vm, text):
         time.sleep(0.5)
 
 
-def guided(uefi):
+def guided(uefi, encrypted=False):
     """The whole way a person goes: start from the ISO, answer Up's questions, restart, use it."""
-    name = "guided-uefi" if uefi else "guided-bios"
-    kind = "a new computer (UEFI)" if uefi else "an older computer (BIOS)"
+    name = "guided-encrypted" if encrypted else "guided-uefi" if uefi else "guided-bios"
+    kind = "an encrypted disk" if encrypted else "a new computer (UEFI)" if uefi else "an older computer (BIOS)"
     step(f"The guided installer on {kind}")
     shutil.copy(VARS, WORK / "vars.fd")
     disk = WORK / f"{name}.qcow2"
@@ -195,15 +195,22 @@ def guided(uefi):
         vm.shot(f"{name}-menu")
         vm.pump(75)
         vm.shot(f"{name}-first-question")
-        # drive, boot mode, layout, yes, computer name, region, city, name, full name, keyboard, language, passwords twice, SSH key
-        for answer in ["", "", "1", "yes", "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
+        # drive, boot mode, layout, yes, encryption, computer name, region, city, name, full name, keyboard, language, passwords twice, SSH key
+        for answer in ["", "", "1", "yes", *(["yes", DISK_PASSWORD, DISK_PASSWORD] if encrypted else ["no"]), "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
             keys(vm, answer + "\n")
             vm.pump(3)
         vm.shot(f"{name}-answered")
         # The installer reads this when it is done and asks what to do.
         keys(vm, "reboot\n")
         web, t = Web(), time.time()
-        up = until(web.up, 1500, 5)
+
+        def there():
+            # An encrypted computer waits for its password at every start.
+            if encrypted and time.time() - t > 90:
+                keys(vm, DISK_PASSWORD + "\n")
+                vm.pump(10)
+            return web.up()
+        up = until(there, 1500, 5)
         vm.shot(f"{name}-installed")
         check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the last answer")
         s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
@@ -522,6 +529,7 @@ try:
     (WORK / "disk.qcow2").unlink(missing_ok=True)
     guided(uefi=True)
     guided(uefi=False)
+    guided(uefi=True, encrypted=True)
 except SystemExit:
     pass
 except Exception as e:
