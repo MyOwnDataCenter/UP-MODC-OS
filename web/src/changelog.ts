@@ -2,6 +2,12 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1E',
+		date: '2026-12-31',
+		title: 'Linux apps from your phone',
+		added: ['On Up Linux, the App Store has Linux apps: the owner can find, install and remove programs from Arch, Flathub and the AUR on the server’s own desktop, from any device.'],
+	},
+	{
 		version: '1.0.1D',
 		date: '2026-12-30',
 		title: 'Get Apps, and a mouse mode for Up Linux',

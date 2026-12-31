@@ -46,6 +46,7 @@ import {shapeFleetAddresses} from './fleet-addresses.mjs'
 import {createStorage} from './storage.mjs'
 import {createUsb, listHostUsb} from './usb.mjs'
 import {TAB_NAME, createTerminalSessions, createTmux, terminalPlace} from './terminal.mjs'
+import {createLinuxApps} from './linux-apps.mjs'
 import {attachServerRuntime} from './runtimeTask.mjs'
 import {createUpdater} from './updater.mjs'
 import {createSystemApps} from './system-apps.mjs'
@@ -93,7 +94,7 @@ function explicitIssuerHosts(settings, security, extra) {
 	return names
 }
 
-export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, tlsDir: sharedTlsDir = null, home = os.homedir(), webPort = 7780, machineOptions = {}, containerOptions = {}, kubernetesOptions = {}, appOptions = {}, storageOptions = {}, updaterOptions = {}, pluginOptions = {}, themeOptions = {}, assistantOptions = {}, usbOptions = {}, netbootOptions = {}, backupOptions = {}, unraidOptions = {}, proxmoxOptions = {}, clusterOptions = {}, tailscaleOptions = {}, oidcOptions = {}, tinyOptions = {}, connectOptions = {}, upOptions = process.env.NODE_TEST_CONTEXT ? {root: null} : {}, hyprlandOptions = {}, keyboardOptions = {}, terminalTmux = process.env.NODE_TEST_CONTEXT ? null : undefined, desktopVncPort = 5900, viewerStallMs = undefined, desktopVncSocket = join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? ''}`, 'omarchy-server', 'desktop-vnc.sock')}) {
+export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, tlsDir: sharedTlsDir = null, home = os.homedir(), webPort = 7780, machineOptions = {}, containerOptions = {}, kubernetesOptions = {}, appOptions = {}, storageOptions = {}, updaterOptions = {}, pluginOptions = {}, themeOptions = {}, assistantOptions = {}, usbOptions = {}, netbootOptions = {}, backupOptions = {}, unraidOptions = {}, proxmoxOptions = {}, clusterOptions = {}, tailscaleOptions = {}, oidcOptions = {}, tinyOptions = {}, linuxAppsOptions = {}, connectOptions = {}, upOptions = process.env.NODE_TEST_CONTEXT ? {root: null} : {}, hyprlandOptions = {}, keyboardOptions = {}, terminalTmux = process.env.NODE_TEST_CONTEXT ? null : undefined, desktopVncPort = 5900, viewerStallMs = undefined, desktopVncSocket = join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? ''}`, 'omarchy-server', 'desktop-vnc.sock')}) {
 	const sourceDir = localGitDir('OMARCHY_SERVER_SOURCE', process.env.OMARCHY_SERVER_SOURCE)
 	const storeDir = localGitDir('OMARCHY_SERVER_APP_STORE', process.env.OMARCHY_SERVER_APP_STORE)
 	const appDir = fileURLToPath(new URL('..', import.meta.url))
@@ -364,6 +365,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 	const up = await detectUp(upOptions)
 	offerPlugins(!up)
 	const osInfo = createOsInfo({release, up})
+	const linuxApps = createLinuxApps({up, ...linuxAppsOptions})
 	const posture = createPosture()
 	const updateReady = liveUpdateReady()
 
@@ -479,6 +481,12 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 		},
 		'user.renewToken': {kind: 'mutation', run: async (_i, {auth}) => (auth.kind === 'browser' && (await accounts.renewBrowser(auth.bearer)), 'renewed')},
 		'user.logout': {kind: 'mutation', run: async (_i, {auth}) => (revokeSessionStreams(auth.sessionId), await accounts.logout(auth), true)},
+		'linuxApps.search': {kind: 'query', run: (input, {auth}) => (ownerOnly(auth, 'install Linux apps'), linuxApps.search(input))},
+		'linuxApps.installed': {kind: 'query', run: (_input, {auth}) => (ownerOnly(auth, 'see the Linux apps on this server'), linuxApps.installed())},
+		'linuxApps.job': {kind: 'query', run: (_input, {auth}) => (ownerOnly(auth, 'install Linux apps'), linuxApps.job())},
+		'linuxApps.start': {kind: 'mutation', run: (input, {auth}) => (ownerOnly(auth, 'install Linux apps'), linuxApps.start(input))},
+		'linuxApps.answer': {kind: 'mutation', run: (input, {auth}) => (ownerOnly(auth, 'install Linux apps'), linuxApps.answer(input))},
+		'linuxApps.stop': {kind: 'mutation', run: (_input, {auth}) => (ownerOnly(auth, 'install Linux apps'), linuxApps.stop())},
 		'omarchy.themes': {kind: 'query', run: () => omarchyTheme.themes()},
 		'omarchy.backgrounds': {kind: 'query', run: (input) => omarchyTheme.backgrounds(input ?? {})},
 		'omarchy.setTheme': {kind: 'mutation', run: (input, {auth}) => (ownerOnly(auth), themeCall(() => omarchyTheme.setTheme(String(input?.slug ?? ''))))},

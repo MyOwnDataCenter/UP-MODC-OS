@@ -4,6 +4,8 @@ export const SLOW_TIMEOUT_MS = 10 * 60_000
 export type RequestOptions = {timeoutMs?: number; signal?: AbortSignal}
 
 const SLOW_RPC = new Set([
+	'linuxApps.search',
+	'linuxApps.installed',
 	'netboot.turnOn',
 	'hermes.connect',
 	'hermes.connectRemote',

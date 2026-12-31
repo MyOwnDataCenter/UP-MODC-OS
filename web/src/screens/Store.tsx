@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
+import {LinuxApps} from './LinuxApps'
 import {PluginBrowser} from './Plugins'
 
 import {mutate, query, type Registry, type RegistryApp, type UserApp} from '../api'
@@ -75,6 +76,7 @@ function useStoreApp(app: StoreApp | null, opts?: {detail?: boolean}) {
 }
 
 const PLUGINS = '::omarchy-plugins'
+const LINUX = '::linux-apps'
 
 export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOpenInstalled: (app: UserApp) => void; onOpenApp?: (app: UserApp) => void; onBack?: () => void; onTerminal?: (input: string) => void; bound?: StoreBinding | null}) {
 	const registry = useRegistry()
@@ -114,7 +116,10 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 	}, [storeKey, storeList, registry.data])
 	const categories = useMemo(() => rankedCategories(all), [all])
 	const serverDesktop = useServerDesktop()
-	const active = effectiveCategory(category, categories, [PLUGINS])
+	// Programs for this server's own desktop. Up Linux has them; on Omarchy its own menu does this.
+	const linux = serverDesktop?.id === 'up' && owner && !bound && !oneStore
+	const active = effectiveCategory(category, categories, linux ? [PLUGINS, LINUX] : [PLUGINS])
+	const catalog = active !== PLUGINS && active !== LINUX
 	const needle = searchNeedle(q)
 	const featured = useMemo(() => {
 		const withShots = all.filter((a) => a.shots || (a.gallery?.length ?? 0) > 0)
@@ -130,7 +135,7 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 
 	const browsing = !needle && active === 'all'
 	const shown = all
-		.filter((a) => (active === 'all' || active === PLUGINS ? true : categoryOf(a.category) === active))
+		.filter((a) => (active === 'all' || !catalog ? true : categoryOf(a.category) === active))
 		.filter((a) => !needle || joinedFields([a.name, a.tagline, a.developer]).toLowerCase().includes(needle))
 
 	const pick = (app: StoreApp, install = false) => {
@@ -180,9 +185,9 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 					))}
 				</div>
 			)}
-			<SearchField value={q} onChange={setQ} placeholder={oneStore ? `Search ${oneStore.name}` : 'Search apps'} />
+			<SearchField value={q} onChange={setQ} placeholder={active === LINUX ? 'Search Linux apps, or paste a link' : oneStore ? `Search ${oneStore.name}` : 'Search apps'} />
 			<CategoryChips label="Categories">
-				{['all', ...(oneStore || serverDesktop?.id === 'up' ? [] : [PLUGINS]), ...categories].map((c) => (
+				{['all', ...(linux ? [LINUX] : []), ...(oneStore || serverDesktop?.id === 'up' ? [] : [PLUGINS]), ...categories].map((c) => (
 					<button
 						key={c}
 						role="tab"
@@ -194,8 +199,8 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 							setCategory(c)
 						}}
 					>
-						<Icon name={c === 'all' ? 'all' : c === PLUGINS ? 'puzzle' : catIcon(c)} size={17} />
-						{c === 'all' ? 'Discover' : c === PLUGINS ? 'Omarchy plugins' : label(c)}
+						<Icon name={c === 'all' ? 'all' : c === PLUGINS ? 'puzzle' : c === LINUX ? 'terminal' : catIcon(c)} size={17} />
+						{c === 'all' ? 'Discover' : c === PLUGINS ? 'Omarchy plugins' : c === LINUX ? 'Linux apps' : label(c)}
 					</button>
 				))}
 			</CategoryChips>
@@ -206,7 +211,8 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 				</div>
 			)}
 			{active === PLUGINS && <PluginBrowser q={q.trim()} />}
-			{active !== PLUGINS && registry.isLoading && (
+			{active === LINUX && <LinuxApps q={q} />}
+			{catalog && registry.isLoading && (
 				<>
 					<div className="skeleton" style={{height: 220, borderRadius: 26, marginBottom: 20}} />
 					{Array.from({length: 4}, (_, i) => (
@@ -236,7 +242,7 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 				</section>
 			)}
 
-			{active === PLUGINS
+			{!catalog
 				? null
 				: browsing
 				? categories.slice(0, 8).map((c) => {

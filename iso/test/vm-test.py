@@ -389,6 +389,47 @@ def use():
     ssh(as_user(f"(yes n | head -1; yes) | {modc} get --install aur pacman-cleanup-hook >/tmp/get-aur 2>&1"), 1500)
     check("It builds and installs a package from the AUR", ssh("pacman -Q pacman-cleanup-hook", ok=True), ssh("tail -15 /tmp/get-aur"))
     ssh("rm -f /etc/sudoers.d/zzz-test")
+
+    # The same from the web app: it asks for the real password there.
+    def from_the_web(action, store, name, password=PASSWORD, wait=1200):
+        s, b = web.do("linuxApps.start", {"action": action, "store": store, "id": name, "name": name})
+        if s != 200:
+            return "failed", f"{s} {b}"
+        end, asked = time.time() + wait, []
+        while time.time() < end:
+            job = web.get("linuxApps.job") or {}
+            if job.get("state") in ("done", "failed"):
+                return job["state"], f"{asked}\n{job['output'][-1200:]}"
+            q = job.get("question")
+            if q:
+                asked.append(q["kind"])
+                # An AUR helper first offers to show the build file; its own usual answer is right there.
+                answer = password if q["kind"] == "password" else "" if q["kind"] == "text" else not (q.get("usual") == "no" and store == "aur")
+                web.do("linuxApps.answer", {"asked": job["asked"], "answer": answer})
+            time.sleep(1)
+        web.do("linuxApps.stop")
+        return "too slow", json.dumps(web.get("linuxApps.job"))[-1200:]
+
+    ssh(f"faillock --user {USER} --reset")
+    looked = web.get("linuxApps.search", {"q": "gimp"})
+    check("The web app finds Linux apps in all three stores", {a["store"] for a in looked.get("apps", [])} == {"arch", "flathub", "aur"}, str(looked)[:600])
+    state, log = from_the_web("install", "arch", "cowsay", "not-the-password")
+    check("With a wrong password the web app installs nothing", state == "failed" and "password" in log and not ssh("pacman -Q cowsay", ok=True), log)
+    ssh(f"faillock --user {USER} --reset")
+    state, log = from_the_web("install", "arch", "cowsay")
+    check("With the right one it installs an Arch package", state == "done" and ssh("pacman -Q cowsay", ok=True), log)
+    check("The password is not in what it shows", PASSWORD not in log)
+    have = {(a["store"], a["id"]): a for a in web.get("linuxApps.installed").get("apps", [])}
+    check("The web app lists what is installed", ("flathub", "com.github.tchx84.Flatseal") in have and ("aur", "pacman-cleanup-hook") in have, str(sorted(have))[:600])
+    state, log = from_the_web("remove", "arch", "cowsay")
+    check("The web app removes it again", state == "done" and not ssh("pacman -Q cowsay", ok=True), log)
+    state, log = from_the_web("remove", "flathub", "com.github.tchx84.Flatseal")
+    check("The web app removes a Flathub app, and its menu entry", state == "done" and not ssh(f"test -e /home/{USER}/.local/share/applications/com.github.tchx84.Flatseal.desktop", ok=True), log)
+    state, log = from_the_web("install", "flathub", "com.github.tchx84.Flatseal")
+    check("The web app installs a Flathub app", state == "done" and ssh(f"test -e /home/{USER}/.local/share/applications/com.github.tchx84.Flatseal.desktop", ok=True), log)
+    from_the_web("remove", "aur", "pacman-cleanup-hook")
+    state, log = from_the_web("install", "aur", "pacman-cleanup-hook")
+    check("The web app builds and installs from the AUR", state == "done" and ssh("pacman -Q pacman-cleanup-hook", ok=True), log)
     for kind, name in (("x-alpm-package", "a.pkg.tar.zst"), ("x-rpm", "a.rpm"), ("vnd.appimage", "a.AppImage")):
         print(name, ssh(as_user(f"echo x >/tmp/{name}; xdg-mime query filetype /tmp/{name}")))
     check("A downloaded package opens in Get Apps", ssh(as_user("xdg-mime query default application/x-alpm-package")) == "modc-get.desktop")
