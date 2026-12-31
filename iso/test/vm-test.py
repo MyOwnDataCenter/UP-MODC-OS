@@ -247,7 +247,8 @@ def install():
             return False
         # Only for this test: a way in, and the desktop signed in without a person.
         pub = (WORK / "key.pub").read_text().strip()
-        for line in ["mkdir -p -m 700 /mnt/root/.ssh", f"echo '{pub}' >/mnt/root/.ssh/authorized_keys", "arch-chroot /mnt systemctl enable sshd",
+        # Up 0.6.9's updater refuses root over SSH, as it should. This test signs in that way all the same.
+        for line in ["mkdir -p /mnt/etc/ssh/sshd_config.d", "echo 'PermitRootLogin prohibit-password' >/mnt/etc/ssh/sshd_config.d/00-test.conf", "mkdir -p -m 700 /mnt/root/.ssh", f"echo '{pub}' >/mnt/root/.ssh/authorized_keys", "arch-chroot /mnt systemctl enable sshd",
                      "mkdir -p /mnt/etc/lightdm/lightdm.conf.d",
                      f"printf '[Seat:*]\\nautologin-user={USER}\\nautologin-session=i3-up\\nuser-session=i3-up\\n' >/mnt/etc/lightdm/lightdm.conf.d/90-test.conf",
                      f"arch-chroot /mnt groupadd -f -r autologin; arch-chroot /mnt gpasswd -a {USER} autologin",
@@ -486,6 +487,7 @@ def existing():
             until(lambda: ssh("test -S /run/user/1000/bus", ok=True), 120)
         check("It leaves the terminal that blocks sudo", "continues in one that can" in said)
         check("The one-line install finishes", code == 0 and "My Own Data Center is running" in said, f"exit {code}")
+        check("The cache folder still belongs to the owner", ssh(f"stat -c %U /home/{USER}/.cache") == USER)
         check("Up's updater went through", "Up's updater stopped before its end" not in said)
         print("Up", ssh("cat /usr/local/share/up/version"))
         web = Web()

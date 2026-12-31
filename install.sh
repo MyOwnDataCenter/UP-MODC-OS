@@ -221,6 +221,9 @@ if [ ${#need[@]} -gt 0 ] || ! samba_in_step; then
 			sudo pacman -Syu --needed --noconfirm "${need[@]}" || die "The packages couldn't be installed (see above). Run 'up-update', then run this installer again."
 		fi
 		rm -f "$update_log"
+		# Up's updater works on your settings as root, and can leave the cache folder root's. Every program
+		# that keeps something there then fails, starting with the terminal's prompt.
+		if [ -d "$HOME/.cache" ] && [ ! -O "$HOME/.cache" ]; then sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache" || true; fi
 		if [ "$had_modules" = 1 ] && ! kernel_modules; then
 			say "Linux itself was updated. Restart this computer, then run this installer again to finish."
 			exit 0
