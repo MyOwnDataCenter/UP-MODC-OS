@@ -142,7 +142,7 @@ if [ "$LIST_PACKAGES" != 1 ] && [ "$FROM_APP" != 1 ] && no_new_privileges; then 
 # Up Linux: Arch with X11, i3 and LightDM. Its screen is shared with x11vnc; Omarchy's with wayvnc.
 UP_UPDATE="${UP_ROOT:-/usr/local/share/up}/bin/up-update"
 on_up() { [ -f "$UP_UPDATE" ] && ! command -v omarchy >/dev/null 2>&1; }
-if on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1 flatpak xdg-desktop-portal-gtk"; else screen_pkg=wayvnc; app_pkgs=""; fi
+if on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1 flatpak xdg-desktop-portal-gtk mesa-utils"; else screen_pkg=wayvnc; app_pkgs=""; fi
 
 # Up's own updater, so its snapshot and migrations run. With -y it restarts the computer by itself
 # after a kernel update, which would cut this installer off, so the restart is asked for at the end
@@ -510,6 +510,12 @@ EOF
 	for kind in application/vnd.appimage application/x-iso9660-appimage application/x-alpm-package application/vnd.flatpak.ref application/vnd.flatpak application/vnd.debian.binary-package application/x-rpm; do
 		[ -n "$(xdg-mime query default "$kind" 2>/dev/null)" ] || xdg-mime default modc-get.desktop "$kind" >/dev/null 2>&1 || true
 	done
+	# Up looks for software graphics with glxinfo, from mesa-utils, and doesn't bring it. Without it a virtual
+	# machine gets effects that leave windows half painted. This lets Up look again, once, at the next sign-in.
+	if command -v glxinfo >/dev/null 2>&1 && [ ! -e "$BASE/.compositor-checked" ]; then
+		rm -f "$HOME/.config/up/compositor-capability"
+		touch "$BASE/.compositor-checked"
+	fi
 	# Shortcuts for My Own Data Center and Get Apps. A mode that was chosen before stays.
 	/usr/bin/python3 "$APP/bin/modc-mode" --init || true
 	i3-msg reload >/dev/null 2>&1 || true

@@ -344,6 +344,8 @@ def use():
     ssh(as_user("i3-msg 'workspace 3; exec alacritty; exec thunar'"))
     time.sleep(6)
     vm.shot("mouse-mode")
+    look = ssh(f"cat /home/{USER}/.config/picom/capability.conf; runuser -u {USER} -- env DISPLAY=:0 glxinfo -B | grep -i renderer")
+    check("Up sees that this machine has no graphics card", "xrender" in look, look)
     check("Mouse mode shows one taskbar", ssh("pgrep -fc 'modc-mode --taskbar'") == "1")
     check("New windows float in mouse mode", '"floating":"user_on"' in ssh(as_user("i3-msg -t get_tree")) or '"floating":"auto_on"' in ssh(as_user("i3-msg -t get_tree")))
     found = ssh(as_user(f"{modc} get --search gimp"), 60)
