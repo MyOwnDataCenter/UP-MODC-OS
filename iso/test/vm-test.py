@@ -347,6 +347,8 @@ def use():
     print(ssh("systemctl --failed --no-pager; free -m; df -h /; ufw status | head -30"))
 
     step("Desktop and app window")
+    # The screen turns itself off after ten minutes without a key. The pictures need it on.
+    ssh(as_user("xset s off -dpms; xset dpms force on"), ok=True)
     window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
     check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
     nap(8)
@@ -361,9 +363,12 @@ def use():
     themes = (web.get("omarchy.themes") or {}).get("installed") or []
     check("Omarchy's 24 colour themes are in Up's list", len(themes) == 48, len(themes))
     s, b = web.do("omarchy.setTheme", {"slug": "tokyo-night"})
-    until(lambda: ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night", 60)
+    state = lambda: [ssh(f"cat /home/{USER}/.config/{f}; true") for f in ("up-theme", "up-background")]
+    t = time.time()
+    until(lambda: state() == ["tokyo-night", wallpaper], 60)
+    took = time.time() - t
     nap(12)
-    check("Switching to one keeps the wallpaper", ssh(f"cat /home/{USER}/.config/up-theme") == "tokyo-night" and ssh(f"cat /home/{USER}/.config/up-background") == wallpaper, f"{b} {wallpaper}")
+    check("Switching to one keeps the wallpaper", state() == ["tokyo-night", wallpaper], f"{state()} after {took:.0f}s, expected {wallpaper}; {b}")
     check("Up's bar is still there after the switch", ssh("pgrep -c -x upquick") != "0")
     ssh(as_user("i3-msg workspace 2"))
     nap(3)
@@ -418,6 +423,8 @@ def use():
     nap(12)
     s, b = web.do("system.desktopShare")
     check("Remote desktop after signing in remotely", s == 200, "" if s == 200 else b)
+    until(lambda: ssh("pgrep -x upquick"), 60)
+    nap(12)
     vm.shot("signed-in-remotely")
     print(ssh("journalctl -b -p err --no-pager | tail -40"))
     vm.off()
