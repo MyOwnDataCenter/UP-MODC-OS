@@ -14442,3 +14442,63 @@ button.net-node {cursor: pointer}
 	.net-col:last-child {background: var(--card); margin-left: -18px; padding-left: 18px}
 	.net-drop {display: none}
 }
+
+/* Linux apps in the App Store (Up Linux) */
+.linux-job {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 4px 0 12px;
+}
+.linux-job .main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	font-size: 14px;
+}
+.linux-about {
+	margin: 4px 2px 12px;
+	font-size: 14px;
+}
+.linux-fixed {
+	font-size: 12.5px;
+	max-width: 76px;
+	text-align: right;
+}
+.linux-sheet > * + * {
+	margin-top: 14px;
+}
+.linux-ask {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	overflow-wrap: anywhere;
+}
+.linux-ask-buttons {
+	display: flex;
+	gap: 10px;
+}
+.linux-ask-buttons .btn {
+	flex: 1;
+}
+.linux-working {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.linux-log {
+	max-height: 38vh;
+	min-height: 120px;
+	overflow: auto;
+	padding: 12px;
+	border-radius: var(--r-md);
+	background: #0b0b0e;
+	color: #e6e6ea;
+	font: 12px/1.5 'JetBrains Mono', ui-monospace, Menlo, monospace;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.linux-apps .screen-list {
+	padding-right: 14px;
+}

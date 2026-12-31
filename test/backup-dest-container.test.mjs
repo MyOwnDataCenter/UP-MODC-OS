@@ -619,6 +619,7 @@ test('a container on a joined computer is backed up there first, then moved to t
 		await h.containers.procedures['containers.setBackupPlace'].run({name: 'web', hostId: joinedId, customize: true, dest: 'server'}, owner)
 		const {file} = await h.containers.procedures['containers.backup'].run({name: 'web', hostId: joinedId}, owner)
 		await until(() => h.serverContainerHas(file))
+		await until(() => !h.remoteContainerHas(joinedId, file))
 		assert.equal(h.remoteContainerHas(joinedId, file), false)
 		const listed = await h.containers.procedures['containers.backups'].run({name: 'web', hostId: joinedId}, owner)
 		assert.equal(listed.some((row) => row.file === file), true)

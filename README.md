@@ -79,6 +79,10 @@ that. A `.deb` or `.rpm` is made for another system, so it searches for the same
 terminal, where sudo asks for your password. **Installed** lists your apps and removes them. Apps that run on the server
 for all your devices, such as Jellyfin, are in MODC's own App Store.
 
+The same apps are in the web app, under **App Store > Linux apps**, so you can install one from your phone. Only the
+server's owner sees it, and it asks for the computer's password each time. An install goes on if you close the page.
+Downloaded files open only on the computer itself.
+
 ## What is different on Up Linux
 
 | | On Up Linux |

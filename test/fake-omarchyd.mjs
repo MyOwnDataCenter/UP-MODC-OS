@@ -14,6 +14,7 @@ export async function startFakeserverd({
 	legacy = false,
 	password = 'correct horse',
 	wallpaperDir = process.env.FAKE_WALLPAPER_DIR,
+	extra = {},
 } = {}) {
 	const wallpaper = {id: process.env.FAKE_WALLPAPER_ID ?? '23', brandColorHsl: process.env.FAKE_BRAND ?? '24 90% 50%'}
 	let baseUrl = ''
@@ -999,7 +1000,7 @@ export async function startFakeserverd({
 			return
 		}
 		const path = url.pathname.replace(/^\/trpc\//, '')
-		const proc = procedures[path]
+		const proc = extra[path] ?? procedures[path]
 		if (!url.pathname.startsWith('/trpc/') || !proc) return fail('NOT_FOUND', `No procedure found on path "${path}"`)
 		if ((proc.kind === 'query') !== (req.method === 'GET')) return fail('METHOD_NOT_SUPPORTED', 'Wrong method')
 		let input
@@ -1019,7 +1020,7 @@ export async function startFakeserverd({
 			if (!record || record.expiresAt <= Date.now()) return fail('UNAUTHORIZED', 'Invalid token')
 			auth = record
 		}
-		const out = proc.run(input, auth, res, req)
+		const out = await proc.run(input, auth, res, req)
 		if (out?.notFound) return fail('NOT_FOUND', `No procedure found on path "${path}"`)
 		if (Array.isArray(out?.error)) return fail(...out.error)
 		send(200, {result: {data: out}})
