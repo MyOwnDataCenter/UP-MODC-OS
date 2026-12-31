@@ -256,6 +256,8 @@ def install():
         pub = (WORK / "key.pub").read_text().strip()
         # Up 0.6.9's updater refuses root over SSH, as it should. This test signs in that way all the same.
         for line in ["mkdir -p /mnt/etc/ssh/sshd_config.d", "echo 'PermitRootLogin prohibit-password' >/mnt/etc/ssh/sshd_config.d/00-test.conf", "mkdir -p -m 700 /mnt/root/.ssh", f"echo '{pub}' >/mnt/root/.ssh/authorized_keys", "arch-chroot /mnt systemctl enable sshd",
+                     # Up opens the SSH port only when SSH is on, which it was not while it installed.
+                     "arch-chroot /mnt bash /usr/local/share/up/configs/scripts/setup-firewall.sh; grep -c 'dport 22 ' /mnt/etc/ufw/user.rules",
                      "mkdir -p /mnt/etc/lightdm/lightdm.conf.d",
                      f"printf '[Seat:*]\\nautologin-user={USER}\\nautologin-session=i3-up\\nuser-session=i3-up\\n' >/mnt/etc/lightdm/lightdm.conf.d/90-test.conf",
                      f"arch-chroot /mnt groupadd -f -r autologin; arch-chroot /mnt gpasswd -a {USER} autologin",
@@ -301,6 +303,7 @@ def use():
     web, t = Web(), time.time()
     vm, up = start("first-start")
     if not check("The installed disk starts", up):
+        vm.off()
         return
     vm.pump(20)
     vm.shot("first-desktop")
@@ -475,6 +478,7 @@ def existing():
     step("A computer that already runs Up")
     vm, up = start("existing")
     if not check("Up starts", up):
+        vm.off()
         return
     try:
         check("MODC is not there yet", not ssh(f"test -e /home/{USER}/.local/share/omarchy-server", ok=True))
