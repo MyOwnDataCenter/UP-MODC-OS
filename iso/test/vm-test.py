@@ -456,6 +456,12 @@ def use():
             row = next((a for a in rows if a["id"] == app), None) if isinstance(rows, list) else None
             found.update(row or {})
             return row and (row["state"] == "running" or row.get("error"))
+        if not until(running, 240, 5):
+            # What is it waiting for?
+            print(f"{app} after 4 minutes: {json.dumps(found)[:600]}")
+            print(ssh(f"ps -eo pid,ppid,etimes,stat,wchan:20,args --forest | grep -v ' \\[' | tail -70; free -m; df -h / /home; uptime; ss -tnp | tail -25"))
+            print(ssh(as_user("timeout 20 podman images; timeout 60 podman pull docker.io/library/hello-world 2>&1 | tail -3"), 120))
+            print(ssh(f"journalctl -b --no-pager -n 60 _UID=1000; dmesg | tail -15"))
         until(running, 900, 5)
         check(f"{app} installs and runs", found.get("state") == "running", found.get("error") or found.get("state"))
         page = until(lambda: ssh(f"curl -s -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{found.get('port')}/").startswith(("2", "3", "4")), 90)
