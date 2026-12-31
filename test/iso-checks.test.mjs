@@ -36,7 +36,7 @@ test('the setup service matches the files the install step puts in place', async
 
 test('the account password is never put on a command line', async () => {
 	const hook = await read('iso/target/900-modc.sh')
-	assert.match(hook, /head -n 1 "\$STATE\/password_\$user\.answer" \| as_user node .*create-owner --password-stdin/)
+	assert.match(hook, /timeout 20 head -n 1 "\$STATE\/modc-owner" \| as_user node .*create-owner --password-stdin/)
 	assert.doesNotMatch(hook, /password=\$\(/)
 })
 
