@@ -372,6 +372,8 @@ def taskbar():
             b = button(middle, w["title"], w["title"] + (" (hidden)" if hidden else ""), click, style="on" if w["focused"] else "away" if hidden else None)
             b.connect("button-release-event", lambda _b, event, w=w: menu(event, w))
         middle.show_all()
+        # Up's compositor can leave part of a window unpainted in a virtual machine. Drawing all of it repairs that.
+        GLib.timeout_add(400, lambda: window.queue_draw() or False)
         return False
 
     def menu(event, w):

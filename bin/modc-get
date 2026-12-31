@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import urllib.request
 
@@ -312,11 +313,16 @@ def ready_yay():
         return True
     say("Adding yay, the program that builds AUR packages")
     script = os.path.join(UP_ROOT, "configs/scripts/install-yay.sh")
+    log = "/var/log/up/install.log"
     if os.path.isfile(script):
-        do("sudo", "bash", "-c", 'source "$1"; install_yay', "bash", script)
-    if shutil.which("yay"):
-        return True
-    print("yay could not be added, so AUR packages can't be installed yet.")
+        # The AUR is a busy site that now and then refuses a download, so it is asked three times.
+        for wait in (0, 10, 30):
+            time.sleep(wait)
+            do("sudo", "bash", "-c", 'source "$1"; install_yay', "bash", script)
+            if shutil.which("yay"):
+                return True
+    print("yay could not be added, so AUR packages can't be installed yet. Try again in a few minutes. The last lines of its log:")
+    do("sudo", "tail", "-n", "12", log)
     return False
 
 
@@ -655,6 +661,8 @@ def window(first=""):
                 row.add(line)
                 area.add(row)
             area.show_all()
+            # Up's compositor can leave part of a window unpainted in a virtual machine. Drawing all of it repairs that.
+            GLib.timeout_add(400, lambda: self.window.queue_draw() or False)
             return False
 
         def start(self, item):
