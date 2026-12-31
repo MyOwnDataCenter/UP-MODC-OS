@@ -1,0 +1,453 @@
+#!/usr/bin/python3
+"""Keyboard mode and mouse mode for Up Linux's desktop.
+
+  modc mode             ask which one
+  modc mode keyboard    windows tile by themselves, no taskbar: everything has a shortcut
+  modc mode mouse       windows float, with title bars to drag and a taskbar with buttons
+  modc mode toggle      the other one
+  modc mode status      print the one in use
+
+Every shortcut works in both. Only one file is written, in the folder Up keeps for your own i3
+lines (~/.config/up/overrides), so Up's updates leave it alone.
+"""
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+OVERRIDE = os.path.join(CONFIG, "up/overrides/modc-mode.conf")
+I3_CONFIG = os.path.join(CONFIG, "i3/config")
+UP_ROOT = os.environ.get("UP_ROOT") or "/usr/local/share/up"
+HERE = os.path.dirname(os.path.realpath(__file__))
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+LOCK = os.path.join(RUNTIME, f"modc-taskbar-{os.getuid()}.lock")
+MODES = ("keyboard", "mouse")
+
+BOTH = """# Written by `modc mode`. Change the mode with that command; edits here are lost.
+# mode: {mode}
+
+# Super and a drag with the left button moves a window, with the right button resizes it.
+floating_modifier Mod4
+bindsym Mod4+Shift+s exec --no-startup-id {modc} app
+bindsym Mod4+Shift+i exec --no-startup-id {modc} get
+bindsym Mod4+Shift+t exec --no-startup-id {modc} mode toggle
+for_window [class="^modc-get$"] floating enable, move position center
+for_window [class="^modc-get-terminal$"] floating enable, resize set 900 560, move position center
+"""
+MOUSE = """
+focus_follows_mouse no
+for_window [class=".*"] floating enable
+for_window [class=".*"] border normal 2
+title_align center
+# On a title bar: middle click closes, right click opens the window menu.
+bindsym --release button2 kill
+bindsym button3 exec --no-startup-id {modc} mode --window-menu
+exec_always --no-startup-id {modc} mode --taskbar
+"""
+
+
+def current(path=OVERRIDE):
+    try:
+        with open(path, encoding="utf-8") as f:
+            m = re.search(r"^# mode: (\w+)$", f.read(), re.M)
+    except OSError:
+        return "keyboard"
+    return m[1] if m and m[1] in MODES else "keyboard"
+
+
+def config_for(mode, modc):
+    return (BOTH + (MOUSE if mode == "mouse" else "")).format(mode=mode, modc=modc)
+
+
+def i3(*command):
+    try:
+        return subprocess.run(["i3-msg", *command], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def tree():
+    try:
+        return json.loads(i3("-t", "get_tree"))
+    except ValueError:
+        return {}
+
+
+def windows(node, workspace=None, floating=False):
+    """Every ordinary window: its id, title, class, workspace, and whether it floats or has the focus."""
+    found = []
+    if node.get("type") == "dockarea":
+        return found
+    if node.get("type") == "workspace":
+        workspace = node.get("name")
+    if node.get("type") == "floating_con":
+        floating = True
+    if node.get("window") and node.get("window_type") in (None, "normal", "unknown", "dialog"):
+        kind = node.get("window_properties", {})
+        found.append({"id": node["id"], "title": node.get("name") or kind.get("class") or "Window", "class": kind.get("class", ""), "instance": kind.get("instance", ""),
+                      "workspace": workspace, "floating": floating, "focused": bool(node.get("focused")), "type": node.get("window_type"), "full": node.get("fullscreen_mode", 0) != 0, "rect": node.get("rect", {})})
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        found += windows(child, workspace, floating)
+    return found
+
+
+def floats_anyway(text):
+    """The classes Up's own configuration opens as floating windows, such as the calculator."""
+    return [m for m in re.findall(r'^for_window \[class="([^"]+)"\] floating enable', text, re.M)]
+
+
+def matches(pattern, name):
+    try:
+        return re.search(pattern, name) is not None
+    except re.error:
+        return False
+
+
+def notify(title, text):
+    try:
+        subprocess.run(["notify-send", "-a", "My Own Data Center", "-t", "12000", title, text], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def stop_taskbar():
+    try:
+        with open(LOCK, encoding="utf-8") as f:
+            pid = int(f.read())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"--taskbar" in f.read():
+                os.kill(pid, signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+
+
+def write(mode, path=OVERRIDE, modc=None):
+    modc = modc or os.path.join(HERE, "modc")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        f.write(config_for(mode, modc))
+    os.replace(path + ".new", path)
+
+
+def switch(mode):
+    before = current()
+    write(mode)
+    if not os.environ.get("DISPLAY") or not i3("-t", "get_version"):
+        print(f"{mode.capitalize()} mode starts with the next sign-in.")
+        return 0
+    stop_taskbar()
+    i3("reload")
+    try:
+        with open(I3_CONFIG, encoding="utf-8") as f:
+            keep = floats_anyway(f.read())
+    except OSError:
+        keep = []
+    # A rule only touches windows that open later. These are the ones already here.
+    if before != mode:
+        for w in windows(tree()):
+            if w["workspace"] == "__i3_scratch":
+                i3(f'[con_id={w["id"]}] scratchpad show')
+            if w["type"] == "dialog" or any(matches(p, w["class"]) for p in [*keep, "^modc-get"]):
+                continue
+            i3(f'[con_id={w["id"]}] floating {"enable" if mode == "mouse" else "disable"}')
+    i3(f'[class=".*"] border {"normal" if mode == "mouse" else "pixel"} 2')
+    if mode == "mouse":
+        # `exec_always` runs when i3 restarts, not on this reload.
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), "--taskbar"], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        notify("Mouse mode", "Drag a title bar to move a window. The buttons at the bottom right work on the window you clicked last. Super + Shift + T goes back.")
+    else:
+        notify("Keyboard mode", "Super + Space: menu.  Super + Return: terminal.  Super + W: close.  Super + Shift + S: My Own Data Center.  Super + Shift + I: get apps.  Super + Shift + K: every shortcut.")
+    return 0
+
+
+def pick(title, rows):
+    """Up's own picker. It takes clicks as well as keys."""
+    try:
+        r = subprocess.run([os.environ.get("UPQUICK_BIN", "upquick"), "--pick", title], input="\n".join(rows) + "\n", capture_output=True, text=True)
+    except OSError:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def choose():
+    rows = {"Keyboard: windows tile, shortcuts for everything": "keyboard", "Mouse: windows float, taskbar and buttons": "mouse"}
+    answer = pick("How do you want to work?", list(rows))
+    return switch(rows[answer]) if answer in rows else 1
+
+
+# ---- what the buttons do ----
+
+
+def act(name, window):
+    con = f'[con_id={int(window["id"])}]'
+    if name == "Close":
+        i3(f"{con} kill")
+    elif name == "Hide":
+        i3(f"{con} move scratchpad")
+    elif name == "Full screen":
+        i3(f"{con} focus, fullscreen toggle")
+    elif name in ("Tile", "Float"):
+        i3(f"{con} focus, floating toggle")
+    elif name == "Show":
+        if window["workspace"] == "__i3_scratch":
+            # Out of hiding it comes back floating, in the middle.
+            i3(f"{con} scratchpad show")
+        i3(f"{con} focus")
+    elif name.startswith("Move to desktop "):
+        i3(f'{con} move container to workspace number {int(name.rsplit(" ", 1)[1])}')
+
+
+def focused_window():
+    return next((w for w in windows(tree()) if w["focused"]), None)
+
+
+def window_menu():
+    window = focused_window()
+    if window:
+        rows = ["Close", "Hide", "Full screen", "Tile" if window["floating"] else "Float", *[f"Move to desktop {n}" for n in range(1, 6)]]
+        answer = pick(window["title"][:40], rows)
+        if answer in rows:
+            act(answer, window)
+    return 0
+
+
+# ---- the taskbar ----
+
+
+def theme(path=None):
+    """The colours UpQuick draws its bar with, so both bars match and follow a theme change."""
+    colors = {"background": "#1e1e2e", "foreground": "#cdd6f4", "accent": "#89b4fa", "urgent": "#f38ba8"}
+    try:
+        with open(path or os.path.join(CONFIG, "upquick/theme.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+        colors.update({k: saved[k] for k in colors if re.fullmatch(r"#[0-9A-Fa-f]{6}", str(saved.get(k, "")))})
+    except (OSError, ValueError, AttributeError):
+        pass
+    return colors
+
+
+def taskbar():
+    # The lock lives as long as this process, so two taskbars can't start.
+    lock = open(LOCK, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    lock.seek(0)
+    lock.truncate()
+    lock.write(str(os.getpid()))
+    lock.flush()
+
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+
+    GLib.set_prgname("modc-taskbar")
+    css = Gtk.CssProvider()
+
+    def paint():
+        c = theme()
+        css.load_from_data(
+            f"""window.modc {{ background: {c['background']}; color: {c['foreground']}; }}
+            .modc viewport, .modc scrolledwindow {{ background: transparent; }}
+            .modc button {{ background: transparent; color: {c['foreground']}; border: 0; box-shadow: none; text-shadow: none; border-radius: 6px; padding: 4px 10px; margin: 3px 1px; }}
+            .modc button:hover {{ background: alpha({c['accent']}, 0.3); }}
+            .modc button.on {{ background: {c['accent']}; color: {c['background']}; }}
+            .modc button.on label {{ color: {c['background']}; }}
+            .modc button.away {{ opacity: 0.55; }}
+            .modc button.close:hover {{ background: {c['urgent']}; color: {c['background']}; }}""".encode()
+        )
+
+    paint()
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title="Taskbar", accept_focus=False, decorated=False)
+    window.set_type_hint(Gdk.WindowTypeHint.DOCK)
+    window.get_style_context().add_class("modc")
+    line = Gtk.Box(spacing=2)
+    left, middle, right = Gtk.Box(spacing=2), Gtk.Box(spacing=2), Gtk.Box(spacing=2)
+    line.pack_start(left, False, False, 4)
+    # With many windows open their names scroll with the wheel, and the buttons keep their place.
+    room = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.NEVER)
+    room.add(middle)
+    line.pack_start(room, True, True, 4)
+    line.pack_end(right, False, False, 4)
+    window.add(line)
+    last = {}
+
+    def run(*command):
+        try:
+            subprocess.Popen(command, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            notify("Taskbar", str(error))
+
+    def button(box, text, tip, click, icon=None, style=None):
+        b = Gtk.Button(relief=Gtk.ReliefStyle.NONE, can_focus=False)
+        inside = Gtk.Box(spacing=6)
+        if icon and not Gtk.IconTheme.get_default().has_icon(icon):
+            icon, text = None, text or tip
+        if icon:
+            inside.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+        if text:
+            inside.pack_start(Gtk.Label(label=text, ellipsize=Pango.EllipsizeMode.END, max_width_chars=22, xalign=0), True, True, 0)
+        b.add(inside)
+        b.set_tooltip_text(tip)
+        b.get_accessible().set_name(tip)
+        if style:
+            b.get_style_context().add_class(style)
+        b.connect("clicked", lambda _b: click())
+        box.pack_start(b, False, False, 0)
+        return b
+
+    modc = os.path.join(HERE, "modc")
+    button(left, "Menu", "Apps, settings and power", lambda: run(os.path.join(UP_ROOT, "configs/scripts/system-menu.sh")), "view-app-grid-symbolic")
+    button(left, "", "My Own Data Center", lambda: run(modc, "app"), "modc")
+    button(left, "", "Get Apps", lambda: run(modc, "get"), "system-software-install")
+    for name, tip, icon in (("thunar", "Files", "system-file-manager"), ("firefox", "Firefox", "firefox"), ("alacritty", "Terminal", "utilities-terminal")):
+        if shutil.which(name):
+            button(left, "", tip, lambda name=name: run(name), icon)
+
+    def on_last(name):
+        if last:
+            act(name, last)
+            refresh()
+
+    button(right, "Hide", "Hide this window. Click its name to bring it back", lambda: on_last("Hide"))
+    button(right, "Full", "Full screen, and back", lambda: on_last("Full screen"))
+    tile = button(right, "Tile", "Put this window next to the others, or let it float again", lambda: on_last("Tile"))
+    tile_text = tile.get_child().get_children()[0]
+    button(right, "Close", "Close this window", lambda: on_last("Close"), style="close")
+
+    seen = {}
+
+    def spread(rows):
+        """i3 opens every floating window in the exact middle. A new one goes a little lower and to the right."""
+        for w in rows:
+            if w["id"] in seen:
+                continue
+            seen[w["id"]] = True
+            corner = (w["rect"].get("x"), w["rect"].get("y"))
+            taken = {(o["rect"].get("x"), o["rect"].get("y")) for o in rows if o is not w and o["workspace"] == w["workspace"]}
+            step = 0
+            while (corner[0] + step, corner[1] + step) in taken and step < 240:
+                step += 32
+            if w["floating"] and step:
+                i3(f'[con_id={w["id"]}] move right {step} px, move down {step} px')
+
+    def refresh():
+        rows = [w for w in windows(tree()) if w["type"] != "dialog"]
+        spread(rows)
+        order = list(seen)
+        rows.sort(key=lambda w: order.index(w["id"]))
+        for w in rows:
+            if w["focused"]:
+                last.clear()
+                last.update(w)
+        if last and last["id"] not in {w["id"] for w in rows}:
+            last.clear()
+        right.set_sensitive(bool(last))
+        tile_text.set_text("Float" if last and not last["floating"] else "Tile")
+        for child in middle.get_children():
+            middle.remove(child)
+        for w in rows:
+            hidden = w["workspace"] == "__i3_scratch"
+
+            def click(w=w, hidden=hidden):
+                act("Hide" if w["focused"] and not hidden else "Show", w)
+                refresh()
+
+            b = button(middle, w["title"], w["title"] + (" (hidden)" if hidden else ""), click, style="on" if w["focused"] else "away" if hidden else None)
+            b.connect("button-release-event", lambda _b, event, w=w: menu(event, w))
+        middle.show_all()
+        return False
+
+    def menu(event, w):
+        if event.button == 2:
+            act("Close", w)
+            return True
+        if event.button != 3:
+            return False
+        items = Gtk.Menu()
+        for name in ("Show", "Hide", "Full screen", "Tile" if w["floating"] else "Float", *[f"Move to desktop {n}" for n in range(1, 6)], "Close"):
+            item = Gtk.MenuItem(label=name)
+            item.connect("activate", lambda _i, name=name: (act(name, w), refresh()))
+            items.append(item)
+        items.show_all()
+        items.connect("deactivate", lambda m: GLib.timeout_add(500, m.destroy) and None)
+        items.popup_at_pointer(event)
+        return True
+
+    # i3 gives a dock the full width of its screen and keeps other windows off it.
+    def place(*_a):
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        area = monitor.get_geometry()
+        window.set_size_request(area.width, 40)
+        window.resize(area.width, 40)
+        window.move(area.x, area.y + area.height - 40)
+
+    place()
+    Gdk.Screen.get_default().connect("monitors-changed", place)
+    window.show_all()
+    refresh()
+
+    folder = os.path.join(CONFIG, "upquick")
+    os.makedirs(folder, exist_ok=True)
+    watch = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+    watch.connect("changed", lambda *_a: GLib.timeout_add(200, lambda: paint() and False))
+
+    waiting = {"id": 0}
+
+    def later():
+        waiting["id"] = 0
+        return refresh()
+
+    def heard(source, _condition):
+        text = source.readline()
+        if not text:
+            Gtk.main_quit()  # i3 stopped or restarted. It starts a new taskbar.
+            return False
+        if not waiting["id"]:
+            waiting["id"] = GLib.timeout_add(60, later)
+        return True
+
+    listen = subprocess.Popen(["i3-msg", "-t", "subscribe", "-m", '["window", "workspace"]'], stdout=subprocess.PIPE)
+    GLib.io_add_watch(listen.stdout, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, heard)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: Gtk.main_quit() or False)
+    Gtk.main()
+    listen.kill()
+    return 0
+
+
+def main(argv):
+    what = argv[0] if argv else ""
+    if what in MODES:
+        return switch(what)
+    if what == "toggle":
+        return switch("keyboard" if current() == "mouse" else "mouse")
+    if what == "status":
+        print(current())
+        return 0
+    if what == "--init":
+        # The installer: adds the shortcuts, and keeps the mode that was chosen before.
+        write(current())
+        return 0
+    if what == "--taskbar":
+        return taskbar()
+    if what == "--window-menu":
+        return window_menu()
+    if what in ("", "ask"):
+        return choose()
+    print(__doc__.strip(), file=sys.stdout if what in ("-h", "--help", "help") else sys.stderr)
+    return 0 if what in ("-h", "--help", "help") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

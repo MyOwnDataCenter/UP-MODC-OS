@@ -311,8 +311,11 @@ def use():
     step("Desktop and app window")
     window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
     check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
-    time.sleep(8)
+    time.sleep(12)
+    # On top of it: the question whether to work with the keyboard or the mouse.
     vm.shot("app-window")
+    check("It asks about the keyboard or the mouse", ssh("pgrep -f 'upquick --pick How do you want to work'"))
+    ssh(as_user("xdotool key Escape"))
     s, b = web.do("system.desktopShare")
     check("Remote desktop starts", s == 200 and ssh("test -S /run/user/1000/omarchy-server/desktop-vnc.sock", ok=True), "" if s == 200 else b)
     check("Remote desktop opens no network port", not re.search(r":59\d\d\s", ports := ssh("ss -Hltnp | awk '{print $4, $6}'") + " "), "" if not re.search(r":59\d\d\s", ports) else ports)
@@ -333,6 +336,45 @@ def use():
     # What up-update does to Up's folder.
     left = ssh("cd /usr/local/share/up && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; git fetch -q --prune origin; git reset -q --hard origin/main && git clean -fdq; ls configs/themes/*.toml | wc -l; git status --porcelain | wc -l")
     check("The themes stay when Up updates itself", left.split()[-2:] == ["48", "0"], left)
+
+    step("Mouse mode and Get Apps")
+    modc = f"/home/{USER}/.local/bin/modc"
+    ssh(as_user(f"{modc} mode mouse"))
+    time.sleep(5)
+    ssh(as_user("i3-msg 'workspace 3; exec alacritty; exec thunar'"))
+    time.sleep(6)
+    vm.shot("mouse-mode")
+    check("Mouse mode shows one taskbar", ssh("pgrep -fc 'modc-mode --taskbar'") == "1")
+    check("New windows float in mouse mode", '"floating":"user_on"' in ssh(as_user("i3-msg -t get_tree")) or '"floating":"auto_on"' in ssh(as_user("i3-msg -t get_tree")))
+    found = ssh(as_user(f"{modc} get --search gimp"), 60)
+    stores = [name for name in ("arch", "flathub", "aur") if re.search(rf"^{name} ", found, re.M)]
+    check("Get Apps finds an app in all three stores", stores == ["arch", "flathub", "aur"], stores if len(stores) == 3 else found[-600:])
+    # Someone at the screen types the sudo password and the answers. Here a rule and `yes` do.
+    ssh(f"echo '{USER} ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/zzz-test")
+    ssh(as_user(f"yes | {modc} get --install arch cowsay >/tmp/get-arch 2>&1"), 900)
+    check("It installs an Arch package", ssh("pacman -Q cowsay", ok=True), ssh("tail -5 /tmp/get-arch"))
+    ssh(as_user(f"yes | {modc} get --remove arch cowsay >/tmp/get-rm 2>&1"), 300)
+    check("And removes it", not ssh("pacman -Q cowsay", ok=True), ssh("tail -5 /tmp/get-rm"))
+    machine = ssh("uname -m")
+    ssh(as_user(f"yes | {modc} get --file https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-{machine}.AppImage >/tmp/get-image 2>&1"), 600)
+    check("It adds an AppImage to the menu", ssh(f"grep -l '^Name=appimagetool' /home/{USER}/.local/share/applications/modc-appimage-*.desktop && ls /home/{USER}/Applications/*.AppImage", ok=True), ssh("tail -5 /tmp/get-image"))
+    ssh(as_user(f"yes | {modc} get --install flathub com.github.tchx84.Flatseal >/tmp/get-flat 2>&1"), 1500)
+    check("It installs an app from Flathub, and it is in the menu", ssh(f"test -e /home/{USER}/.local/share/applications/com.github.tchx84.Flatseal.desktop", ok=True), ssh("tail -5 /tmp/get-flat"))
+    ssh(as_user(f"(yes n | head -1; yes) | {modc} get --install aur pacman-cleanup-hook >/tmp/get-aur 2>&1"), 1500)
+    check("It builds and installs a package from the AUR", ssh("pacman -Q pacman-cleanup-hook", ok=True), ssh("tail -15 /tmp/get-aur"))
+    ssh("rm -f /etc/sudoers.d/zzz-test")
+    for kind, name in (("x-alpm-package", "a.pkg.tar.zst"), ("x-rpm", "a.rpm"), ("vnd.appimage", "a.AppImage")):
+        print(name, ssh(as_user(f"touch /tmp/{name}; xdg-mime query filetype /tmp/{name}")))
+    check("A downloaded package opens in Get Apps", ssh(as_user("xdg-mime query default application/x-alpm-package")) == "modc-get.desktop")
+    ssh(as_user(f"i3-msg 'workspace 4; exec {modc} get gimp'"))
+    time.sleep(12)
+    vm.shot("get-apps")
+    ssh(as_user(f"{modc} mode keyboard"))
+    time.sleep(3)
+    check("Keyboard mode puts the taskbar away", ssh("pgrep -fc 'modc-mode --taskbar'") == "0")
+    ssh(as_user("i3-msg 'workspace 3'"))
+    time.sleep(2)
+    vm.shot("keyboard-mode")
 
     step("App Store")
     for app in APPS:

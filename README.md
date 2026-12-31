@@ -50,6 +50,34 @@ the installer asks you to restart and run it again.
 Both show the same server. In the app window, F11 is full screen, Ctrl + and Ctrl − change the size,
 Ctrl+Shift+R loads it again and Ctrl+Shift+Q quits. Every other key goes to the page.
 
+## Keyboard mode and mouse mode
+
+The desktop works in one of two ways, and every shortcut works in both. A new installation asks once. To
+change it: `modc mode`, **Mouse or Keyboard Mode** in the Apps menu, or Super+Shift+T.
+
+| | Keyboard mode | Mouse mode |
+| --- | --- | --- |
+| Windows | Tile next to each other | Float, with a title bar to drag |
+| Bottom of the screen | Nothing | Menu, your programs, open windows, and buttons to hide, fill the screen, tile and close |
+| Focus | Follows the mouse | The window you clicked |
+| Title bar | None | Middle click closes, right click opens a menu |
+
+Shortcuts this adds to Up's: Super+Shift+S opens My Own Data Center, Super+Shift+I opens Get Apps, and Super with
+the left or right mouse button moves or resizes a window.
+
+## Get Apps
+
+**Get Apps** (Super+Shift+I, or `modc get`) finds and installs Linux apps from one search:
+
+- **Arch:** the system's own packages.
+- **Flathub:** apps that run apart from the rest of the system. Flathub is set up for you.
+- **AUR:** built from scripts that users write. It says so, offers to show the script, and adds `yay` the first time.
+
+Paste a page from one of these stores, or open a downloaded `.pkg.tar.zst`, `.AppImage` or `.flatpakref`, and it installs
+that. A `.deb` or `.rpm` is made for another system, so it searches for the same app here. Installing happens in a
+terminal, where sudo asks for your password. **Installed** lists your apps and removes them. Apps that run on the server
+for all your devices, such as Jellyfin, are in MODC's own App Store.
+
 ## What is different on Up Linux
 
 | | On Up Linux |
