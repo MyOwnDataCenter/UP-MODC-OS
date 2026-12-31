@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the scripts
         run: |
-          for f in iso/build.sh iso/live/up-modc-install iso/target/900-modc.sh iso/target/first-start iso/target/welcome; do
+          for f in iso/build.sh iso/live/up-modc-install iso/live/hand-over-password iso/target/900-modc.sh iso/target/first-start iso/target/welcome; do
             bash -n "$f"
           done
       - name: Build

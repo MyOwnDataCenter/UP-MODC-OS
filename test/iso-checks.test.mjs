@@ -36,7 +36,7 @@ test('the setup service matches the files the install step puts in place', async
 
 test('the account password is never put on a command line', async () => {
 	const hook = await read('iso/target/900-modc.sh')
-	assert.match(hook, /head -n 1 "\$STATE\/password_\$user\.answer" \| as_user node .*create-owner --password-stdin/)
+	assert.match(hook, /timeout 20 head -n 1 "\$STATE\/modc-owner" \| as_user node .*create-owner --password-stdin/)
 	assert.doesNotMatch(hook, /password=\$\(/)
 })
 
@@ -75,4 +75,28 @@ test('install.sh --packages lists what is missing and changes nothing', {skip: p
 	} finally {
 		await rm(dir, {recursive: true, force: true})
 	}
+})
+
+test('the ISO hands the password over once, through a pipe, after Up has deleted its own copy', {timeout: 20_000}, async (t) => {
+	const {mkdtemp, writeFile, rm, readdir, stat} = await import('node:fs/promises')
+	const {spawn, execFileSync} = await import('node:child_process')
+	const {tmpdir} = await import('node:os')
+	const {join} = await import('node:path')
+	const {setTimeout: wait} = await import('node:timers/promises')
+	const dir = await mkdtemp(join(tmpdir(), 'modc-handover-'))
+	const child = spawn(new URL('../iso/live/hand-over-password', import.meta.url).pathname, [dir], {stdio: 'ignore'})
+	t.after(() => (child.kill(), rm(dir, {recursive: true, force: true})))
+	await writeFile(join(dir, 'username.answer'), 'casey\n')
+	await writeFile(join(dir, 'password_casey.answer'), 'a typo\n')
+	await wait(600)
+	await writeFile(join(dir, 'password_casey.answer'), ' My pa$$ "word" \n')
+	await wait(600)
+	assert.deepEqual(await readdir(dir), ['password_casey.answer', 'username.answer'])
+	await rm(join(dir, 'password_casey.answer'))
+	await wait(600)
+	const pipe = await stat(join(dir, 'modc-owner'))
+	assert.ok(pipe.isFIFO() && (pipe.mode & 0o777) === 0o600 && pipe.size === 0)
+	assert.equal(execFileSync('head', ['-n', '1', join(dir, 'modc-owner')], {encoding: 'utf8', timeout: 5000}), 'My pa$$ "word"\n')
+	await wait(500)
+	assert.deepEqual(await readdir(dir), ['username.answer'])
 })
