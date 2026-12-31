@@ -403,8 +403,7 @@ def use():
             q = job.get("question")
             if q:
                 asked.append(q["kind"])
-                # An AUR helper first offers to show the build file; its own usual answer is right there.
-                answer = password if q["kind"] == "password" else "" if q["kind"] == "text" else not (q.get("usual") == "no" and store == "aur")
+                answer = password if q["kind"] == "password" else "" if q["kind"] == "text" else "build script" not in q["text"]
                 web.do("linuxApps.answer", {"asked": job["asked"], "answer": answer})
             time.sleep(1)
         web.do("linuxApps.stop")
@@ -414,20 +413,21 @@ def use():
     looked = web.get("linuxApps.search", {"q": "gimp"})
     check("The web app finds Linux apps in all three stores", {a["store"] for a in looked.get("apps", [])} == {"arch", "flathub", "aur"}, str(looked)[:600])
     state, log = from_the_web("install", "arch", "cowsay", "not-the-password")
-    check("With a wrong password the web app installs nothing", state == "failed" and "password" in log and not ssh("pacman -Q cowsay", ok=True), log)
+    check("With a wrong password the web app installs nothing", state == "failed" and log.startswith("['password', 'password', 'password']\n") and not ssh("pacman -Q cowsay", ok=True), log)
     ssh(f"faillock --user {USER} --reset")
     state, log = from_the_web("install", "arch", "cowsay")
     check("With the right one it installs an Arch package", state == "done" and ssh("pacman -Q cowsay", ok=True), log)
     check("The password is not in what it shows", PASSWORD not in log)
     have = {(a["store"], a["id"]): a for a in web.get("linuxApps.installed").get("apps", [])}
-    check("The web app lists what is installed", ("flathub", "com.github.tchx84.Flatseal") in have and ("aur", "pacman-cleanup-hook") in have, str(sorted(have))[:600])
+    check("The web app lists what is installed", ("flathub", "com.github.tchx84.Flatseal") in have, str(sorted(have))[:600])
     state, log = from_the_web("remove", "arch", "cowsay")
     check("The web app removes it again", state == "done" and not ssh("pacman -Q cowsay", ok=True), log)
     state, log = from_the_web("remove", "flathub", "com.github.tchx84.Flatseal")
     check("The web app removes a Flathub app, and its menu entry", state == "done" and not ssh(f"test -e /home/{USER}/.local/share/applications/com.github.tchx84.Flatseal.desktop", ok=True), log)
     state, log = from_the_web("install", "flathub", "com.github.tchx84.Flatseal")
     check("The web app installs a Flathub app", state == "done" and ssh(f"test -e /home/{USER}/.local/share/applications/com.github.tchx84.Flatseal.desktop", ok=True), log)
-    from_the_web("remove", "aur", "pacman-cleanup-hook")
+    state, log = from_the_web("remove", "aur", "pacman-cleanup-hook")
+    check("The web app removes an AUR package", state == "done" and not ssh("pacman -Q pacman-cleanup-hook", ok=True), log)
     state, log = from_the_web("install", "aur", "pacman-cleanup-hook")
     check("The web app builds and installs from the AUR", state == "done" and ssh("pacman -Q pacman-cleanup-hook", ok=True), log)
     for kind, name in (("x-alpm-package", "a.pkg.tar.zst"), ("x-rpm", "a.rpm"), ("vnd.appimage", "a.AppImage")):

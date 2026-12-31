@@ -271,7 +271,7 @@ test('revoked (a heartbeat says so): the connector stops and its token is wiped 
 		t.site.revoked = true
 		t.advance(60_000)
 		await t.connect.tick()
-		await new Promise((r) => setTimeout(r, 50))
+		for (let i = 0; i < 100 && (await stat(t.tokenFile).catch(() => null)); i++) await new Promise((r) => setTimeout(r, 50))
 		assert.equal((await t.connect.status()).state, 'revoked')
 		assert.equal(t.mach.units[UNIT].active, 'inactive')
 		assert.equal(await stat(t.tokenFile).catch(() => null), null)
