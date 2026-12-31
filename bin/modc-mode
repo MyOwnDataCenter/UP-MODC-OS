@@ -44,6 +44,10 @@ focus_follows_mouse no
 for_window [class=".*"] floating enable
 for_window [class=".*"] border normal 2
 title_align center
+# Up's title colours, with text that can be read on the bright one.
+client.focused {accent} {accent} {background} {foreground}
+client.focused_inactive {background} {background} {foreground}
+client.unfocused {background} {background} {foreground}
 # On a title bar: middle click closes, right click opens the window menu.
 bindsym --release button2 kill
 bindsym button3 exec --no-startup-id {modc} mode --window-menu
@@ -61,7 +65,7 @@ def current(path=OVERRIDE):
 
 
 def config_for(mode, modc):
-    return (BOTH + (MOUSE if mode == "mouse" else "")).format(mode=mode, modc=modc)
+    return (BOTH + (MOUSE if mode == "mouse" else "")).format(mode=mode, modc=modc, **theme())
 
 
 def i3(*command):
@@ -294,7 +298,9 @@ def taskbar():
         if icon and not Gtk.IconTheme.get_default().has_icon(icon):
             icon, text = None, text or tip
         if icon:
-            inside.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+            picture = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+            picture.set_pixel_size(24)  # or a program's own large icon makes the bar as tall as itself
+            inside.pack_start(picture, False, False, 0)
         if text:
             inside.pack_start(Gtk.Label(label=text, ellipsize=Pango.EllipsizeMode.END, max_width_chars=22, xalign=0), True, True, 0)
         b.add(inside)
@@ -401,7 +407,28 @@ def taskbar():
     folder = os.path.join(CONFIG, "upquick")
     os.makedirs(folder, exist_ok=True)
     watch = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
-    watch.connect("changed", lambda *_a: GLib.timeout_add(200, lambda: paint() and False))
+
+    def new_colors():
+        paint()
+        # The title bars get theirs from the file this command writes.
+        if current() == "mouse":
+            with open(OVERRIDE, encoding="utf-8") as f:
+                before = f.read()
+            write("mouse")
+            with open(OVERRIDE, encoding="utf-8") as f:
+                if f.read() != before:
+                    i3("reload")
+        return False
+
+    changed = {"id": 0}
+
+    # Up reloads i3 itself during a switch. This waits until that is over.
+    def colors_changed(*_a):
+        if changed["id"]:
+            GLib.source_remove(changed["id"])
+        changed["id"] = GLib.timeout_add(1500, lambda: changed.update(id=0) or new_colors())
+
+    watch.connect("changed", colors_changed)
 
     waiting = {"id": 0}
 

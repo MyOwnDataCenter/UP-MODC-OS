@@ -393,18 +393,19 @@ def add_appimage(path):
         do("sudo", "pacman", "-S", "--needed", "fuse2")
     title, about, icon, groups = name, "", "application-x-executable", "Utility;"
     with tempfile.TemporaryDirectory() as tmp:
-        for part in ("*.desktop", ".DirIcon", "*.png", "*.svg", "usr/share/icons/hicolor/256x256/apps/*.png"):
+        for part in ("*.desktop", "*.png", "*.svg", "usr/share/applications/*.desktop", "usr/share/icons/hicolor/*/apps/*"):
             try:
                 subprocess.run([place, "--appimage-extract", part], cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
             except (OSError, subprocess.SubprocessError):
                 break
         root = os.path.join(tmp, "squashfs-root")
-        files = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs]
-        for f in files:
-            if f.endswith(".desktop") and os.path.dirname(f) == root:
-                with open(f, encoding="utf-8", errors="replace") as text:
-                    text = text.read(100_000).strip()
-                title, about, groups = entry_value(text, "Name") or title, entry_value(text, "Comment"), entry_value(text, "Categories") or groups
+        # The files at the top are often links to the real ones. A link that leads out of the AppImage is left alone.
+        files = [f for d, _, fs in os.walk(root) for f in (os.path.join(d, n) for n in fs) if os.path.isfile(f) and os.path.realpath(f).startswith(os.path.realpath(root) + "/")]
+        entries = [f for f in files if f.endswith(".desktop")]
+        for f in [f for f in entries if os.path.dirname(f) == root][:1] or entries[:1]:
+            with open(f, encoding="utf-8", errors="replace") as text:
+                text = text.read(100_000).strip()
+            title, about, groups = entry_value(text, "Name") or title, entry_value(text, "Comment"), entry_value(text, "Categories") or groups
         pictures = sorted((f for f in files if f.endswith((".png", ".svg")) and os.path.getsize(f) > 0), key=os.path.getsize, reverse=True)
         if pictures:
             icon = os.path.join(DATA, "modc-get", name + pictures[0][-4:])
@@ -420,7 +421,9 @@ def add_appimage(path):
 
 
 def download(url):
-    folder = output("xdg-user-dir", "DOWNLOAD").strip() or os.path.join(HOME, "Downloads")
+    folder = output("xdg-user-dir", "DOWNLOAD").strip()
+    if not folder or os.path.realpath(folder) == os.path.realpath(HOME):
+        folder = os.path.join(HOME, "Downloads")
     os.makedirs(folder, exist_ok=True)
     name = os.path.basename(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).lstrip(".-")
     path = os.path.join(folder, name)
@@ -434,7 +437,10 @@ def install_file(kind, value):
         if not yes("Download and install this?"):
             return False
         path = download(value)
-        return bool(path) and install_file(file_kind(path), path)
+        done = bool(path) and install_file(file_kind(path), path)
+        if done and file_kind(path) == "appimage":
+            os.unlink(path)  # it has its place in Applications now
+        return done
     if kind == "package":
         say(f"Installing {os.path.basename(value)}")
         print(output("pacman", "-Qip", value))
@@ -493,17 +499,19 @@ def window(first=""):
                 return
             self.window = Gtk.ApplicationWindow(application=self, title="Get Apps")
             self.window.set_default_size(760, 620)
-            bar = Gtk.HeaderBar(title="Get Apps", show_close_button=True, decoration_layout=":close")
             self.tabs = Gtk.Stack()
             switch = Gtk.StackSwitcher(stack=self.tabs)
-            bar.set_custom_title(switch)
             server = Gtk.Button(label="Server apps")
             server.set_tooltip_text("Open the App Store in My Own Data Center: apps that run on this server, for all your devices")
             server.connect("clicked", lambda _b: subprocess.Popen([os.path.join(os.path.dirname(os.path.realpath(__file__)), "modc"), "open", "store"]))
-            bar.pack_start(server)
-            self.window.set_titlebar(bar)
+            top = Gtk.Box(border_width=12)
+            top.pack_start(switch, False, False, 0)
+            top.pack_end(server, False, False, 0)
+            whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            whole.pack_start(top, False, False, 0)
+            whole.pack_start(self.tabs, True, True, 0)
 
-            find = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+            find = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12, margin_top=0)
             self.box = Gtk.SearchEntry(placeholder_text="Search for an app, or paste a link")
             self.box.connect("changed", self.typed)
             self.box.connect("activate", lambda _e: self.look())
@@ -515,13 +523,13 @@ def window(first=""):
             find.pack_start(self.scroll(self.found), True, True, 0)
             self.tabs.add_titled(find, "find", "Find")
 
-            have = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+            have = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12, margin_top=0)
             self.have = self.list()
             have.pack_start(self.scroll(self.have), True, True, 0)
             self.tabs.add_titled(have, "have", "Installed")
             self.tabs.connect("notify::visible-child-name", lambda *_a: self.tabs.get_visible_child_name() == "have" and self.show_installed())
 
-            self.window.add(self.tabs)
+            self.window.add(whole)
             self.window.connect("key-press-event", self.key)
             self.hint()
             self.window.show_all()
