@@ -953,7 +953,10 @@ test('creating testos-amd64 still succeeds when the guest agent never answers', 
 		assert.equal(settled > 1, true)
 		assert.deepEqual(pairCalls, [])
 		assert.deepEqual(execs, [])
-		const tasks = await call('machines.tasks')
+		const tasks = await until(async () => {
+			const rows = await call('machines.tasks')
+			return rows.some((row) => row.machineId === id && row.type === 'connector' && row.status !== 'running') && rows
+		}, 8000)
 		assert.equal(tasks.some((row) => row.machineId === id && row.type === 'connector' && row.status === 'running'), false)
 		const failed = tasks.find((row) => row.machineId === id && row.type === 'connector')
 		assert.equal(failed?.status, 'error')
