@@ -9,8 +9,9 @@ Updated December 31, 2026.
   [test-1.0.1C](https://github.com/MyOwnDataCenter/UP-MODC-OS/releases/tag/test-1.0.1C), is older: Up 0.6.8, without Get Apps.
 - **On Up Linux:** Get Apps (Arch, Flathub, AUR, AppImage and downloaded files), keyboard mode and mouse mode. Tested in
   a virtual machine.
-- **ARM ISO for a virtual machine on an Apple M-series Mac:** branch `arm64`. Passed all 31 checks in an emulated ARM
-  machine ([run 52884594108](https://github.com/MyOwnDataCenter/UP-MODC-OS/actions/runs/52884594108)). Not released.
+- **ARM ISO for a virtual machine on an Apple M-series Mac:** branch `arm64`, with Up 0.6.9 and MODC 1.0.1D. Passed all its
+  checks in an emulated ARM machine ([run 52935628243](https://github.com/MyOwnDataCenter/UP-MODC-OS/actions/runs/52935628243)).
+  Not released.
 
 ## Not tried yet
 
@@ -26,4 +27,3 @@ Updated December 31, 2026.
 ## Next
 
 - Installing Linux apps from the web app, not only on the computer itself.
-- Bring version 1.0.1D to the `arm64` branch, and build that ISO again.
