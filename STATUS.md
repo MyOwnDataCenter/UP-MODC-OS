@@ -12,7 +12,7 @@ Updated December 31, 2026.
 - **Linux apps in the App Store:** the owner searches, installs and removes the same apps from a phone or any browser. It asks
   for the computer's password there. Downloaded files still open only on the computer itself.
 - **ARM ISO for a virtual machine on an Apple M-series Mac:** branch `arm64`, with Up 0.6.9 and MODC 1.0.1D. Passed all its
-  checks in an emulated ARM machine ([run 52935628243](https://github.com/MyOwnDataCenter/UP-MODC-OS/actions/runs/52935628243)).
+  checks in an emulated ARM machine ([run 52956983046](https://github.com/MyOwnDataCenter/UP-MODC-OS/actions/runs/52956983046)).
   Not released.
 
 ## Not tried yet
