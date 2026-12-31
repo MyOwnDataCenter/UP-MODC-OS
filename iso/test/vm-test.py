@@ -171,7 +171,7 @@ def as_user(cmd):
 
 def keys(vm, text):
     """Types on the virtual keyboard, like a person at the computer."""
-    names = {" ": "spc", "-": "minus", "/": "slash", ".": "dot", "\n": "ret"}
+    names = {" ": "spc", "-": "minus", "/": "slash", ".": "dot", ";": "semicolon", "\n": "ret"}
     with socket.socket(socket.AF_UNIX) as s:
         s.connect(str(vm.mon))
         for c in text:
@@ -269,7 +269,19 @@ def start(name):
     vm = VM(name, ["-drive", f"file={WORK / 'disk.qcow2'},if=virtio,cache=unsafe"])
     t = time.time()
     if not until(lambda: (vm.pump(1), ssh("true", 15, ok=True))[1], 240):
+        # The desktop may be there all the same. Ask it, on its own screen, what is wrong.
+        with socket.socket(socket.AF_UNIX) as m:
+            m.connect(str(vm.mon))
+            m.sendall(b"sendkey meta_l-ret\n")
+            time.sleep(4)
+        keys(vm, "sudo true\n")
+        time.sleep(2)
+        keys(vm, PASSWORD + "\n")
+        time.sleep(2)
+        keys(vm, "clear; ip -br a; ip r; systemctl is-active sshd ufw NetworkManager; sudo ufw status numbered; sudo journalctl -b -u sshd -n 6 --no-pager -o cat; ss -ltn\n")
+        time.sleep(6)
         vm.shot(f"{name}-no-ssh")
+        print("MODC's port answers:", Web().up(), flush=True)
         check(f"{name}: the new system starts", False)
         return vm, False
     print(f"started after {time.time() - t:.0f}s", flush=True)
