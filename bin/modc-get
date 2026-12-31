@@ -1,0 +1,734 @@
+#!/usr/bin/python3
+"""Get Apps: one place to find, install and remove Linux software on Up Linux.
+
+  modc get                   open the window
+  modc get WORDS             open the window with a search
+  modc get FILE or ADDRESS   install a downloaded package, AppImage or Flatpak, or a store page
+  modc get --search WORDS    print what is found
+  modc get --install arch|flathub|aur NAME
+  modc get --remove arch|flathub|appimage NAME
+
+Three stores are searched together: Arch's own packages, Flathub and the AUR. Installing happens in
+a terminal, so you see what is done and sudo asks for your password there.
+"""
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+HOME = os.path.expanduser("~")
+DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share")
+LAUNCHERS = os.path.join(DATA, "applications")
+APPIMAGES = os.path.join(HOME, "Applications")
+UP_ROOT = os.environ.get("UP_ROOT") or "/usr/local/share/up"
+FLATHUB = "https://flathub.org/repo/flathub.flatpakrepo"
+AGENT = {"User-Agent": "modc-get/1 (+https://github.com/MyOwnDataCenter/UP-MODC-OS)"}
+STORES = {"arch": "Arch", "flathub": "Flathub", "aur": "AUR", "appimage": "AppImage"}
+NAMES = {
+    "arch": re.compile(r"[a-z0-9@_+][a-zA-Z0-9@._+-]{0,127}"),
+    "aur": re.compile(r"[a-z0-9@_+][a-zA-Z0-9@._+-]{0,127}"),
+    "flathub": re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_][A-Za-z0-9_-]*){2,}"),
+    "appimage": re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}"),
+}
+# Taking these away leaves a computer that does not start, or has no desktop.
+KEEP = re.compile(
+    r"base|linux(-.*)?|grub|efibootmgr|sudo|pacman|systemd|networkmanager|i3-wm|lightdm.*|xlibre-.*|xorg-.*|upquick|alacritty|picom|nodejs|podman|python.*|webkit2gtk-4\.1"
+)
+
+
+def name_ok(store, name):
+    return store in NAMES and bool(NAMES[store].fullmatch(name))
+
+
+# ---- searching ----
+
+
+def parse_pacman(text):
+    """`pacman -Ss`: a line with repo/name version [installed], then an indented description."""
+    rows, lines = [], text.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"([^/\s]+)/(\S+) (\S+)(.*)", line)
+        if m:
+            about = lines[i + 1].strip() if i + 1 < len(lines) and lines[i + 1].startswith(" ") else ""
+            rows.append({"store": "arch", "id": m[2], "name": m[2], "about": about, "installed": "[installed" in m[4], "weight": 0})
+    return rows
+
+
+def parse_flathub(data, arch=None):
+    arch = arch or platform.machine()
+    rows = []
+    for hit in data.get("hits", []) if isinstance(data, dict) else []:
+        app = hit.get("app_id") or ""
+        if not name_ok("flathub", app) or (hit.get("arches") and arch not in hit["arches"]):
+            continue
+        rows.append({"store": "flathub", "id": app, "name": hit.get("name") or app, "about": hit.get("summary") or "", "installed": False, "weight": hit.get("installs_last_month") or 0})
+    return rows
+
+
+def parse_aur(data):
+    rows = []
+    for hit in data.get("results", []) if isinstance(data, dict) else []:
+        name = hit.get("Name") or ""
+        if not name_ok("aur", name):
+            continue
+        note = []
+        if hit.get("OutOfDate"):
+            note.append("marked out of date")
+        if not hit.get("Maintainer"):
+            note.append("nobody looks after it")
+        about = (hit.get("Description") or "") + (f" ({', '.join(note)})" if note else "")
+        rows.append({"store": "aur", "id": name, "name": name, "about": about, "installed": False, "weight": hit.get("NumVotes") or 0})
+    return rows
+
+
+def rank(rows, words, limit=80):
+    """What was typed first, then names that start with it, then the rest. Safer stores break a tie."""
+    want = " ".join(words).lower()
+    order = {"arch": 0, "flathub": 1, "aur": 2}
+
+    def key(row):
+        name = row["name"].lower()
+        last = row["id"].lower().rsplit(".", 1)[-1]
+        if want in (name, row["id"].lower(), last):
+            place = 0
+        elif name.startswith(want):
+            place = 1
+        elif want in name:
+            place = 2
+        elif all(w.lower() in name + " " + row["about"].lower() for w in words):
+            place = 3
+        else:
+            place = 4
+        return (place, order[row["store"]], -row["weight"], name)
+
+    return sorted(rows, key=key)[:limit]
+
+
+def ask(url, body=None):
+    request = urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers={**AGENT, "Accept": "application/json", **({"Content-Type": "application/json"} if body else {})})
+    with urllib.request.urlopen(request, timeout=12) as reply:
+        return json.loads(reply.read(8_000_000))
+
+
+def output(*command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=60, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def flatpaks():
+    return {line.split("\t")[0]: (line.split("\t") + [""])[1] for line in output("flatpak", "list", "--app", "--columns=application,name").splitlines() if "." in line}
+
+
+def search(text):
+    """Everything found, best first, and the stores that didn't answer."""
+    words = text.split()
+    if not words:
+        return [], []
+    found, silent = {}, []
+
+    def arch():
+        return parse_pacman(output("pacman", "-Ss", *[re.escape(w).replace("\\-", "-") for w in words]))
+
+    def flathub():
+        return parse_flathub(ask("https://flathub.org/api/v2/search", {"query": " ".join(words)}))
+
+    def aur():
+        # The AUR refuses words shorter than two letters and answers for one phrase.
+        return parse_aur(ask("https://aur.archlinux.org/rpc/v5/search/" + urllib.parse.quote(max(words, key=len), safe="") + "?by=name-desc")) if len(max(words, key=len)) > 1 else []
+
+    def run(name, job):
+        try:
+            found[name] = job()
+        except (OSError, ValueError):
+            silent.append(name)
+
+    jobs = [threading.Thread(target=run, args=(job.__name__, job), daemon=True) for job in (arch, flathub, aur)]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join()
+    here = flatpaks() if found.get("flathub") else {}
+    for row in found.get("flathub", []):
+        row["installed"] = row["id"] in here
+    mine = set(output("pacman", "-Qmq").split()) if found.get("aur") else set()
+    for row in found.get("aur", []):
+        row["installed"] = row["id"] in mine
+    return rank([row for rows in found.values() for row in rows], words), sorted(silent)
+
+
+def installed():
+    """Programs with an entry in the menu that can be removed without breaking the desktop."""
+    rows = []
+    entries = [os.path.join("/usr/share/applications", f) for f in (os.listdir("/usr/share/applications") if os.path.isdir("/usr/share/applications") else []) if f.endswith(".desktop")]
+    chosen = set(output("pacman", "-Qeq").split())
+    owners = set(output("pacman", "-Qoq", *entries).split()) if entries else set()
+    about = dict(re.findall(r"^Name +: (\S+)\n(?:.*\n)*?Description +: (.*)$", output("pacman", "-Qi", *sorted(owners & chosen)), re.M)) if owners & chosen else {}
+    for name in sorted(owners & chosen):
+        if not KEEP.fullmatch(name):
+            rows.append({"store": "arch", "id": name, "name": name, "about": about.get(name, ""), "installed": True})
+    for app, name in flatpaks().items():
+        rows.append({"store": "flathub", "id": app, "name": name or app, "about": app, "installed": True})
+    if os.path.isdir(LAUNCHERS):
+        for f in sorted(os.listdir(LAUNCHERS)):
+            if f.startswith("modc-appimage-") and f.endswith(".desktop"):
+                name = f[len("modc-appimage-") : -len(".desktop")]
+                rows.append({"store": "appimage", "id": name, "name": name, "about": "In your Applications folder", "installed": True})
+    return sorted(rows, key=lambda row: row["name"].lower())
+
+
+# ---- files and addresses ----
+
+
+def package_name(file):
+    """The name in front of the version in a .deb or .rpm file name."""
+    stem = re.sub(r"\.(deb|rpm)$", "", os.path.basename(file), flags=re.I)
+    stem = re.sub(r"([_.-](x86_64|amd64|aarch64|arm64|current|stable|latest))+$", "", stem, flags=re.I)
+    return re.split(r"[_-]v?\d", stem, maxsplit=1)[0].lower().replace("_", "-") or stem
+
+
+def understand(target):
+    """What to do with something that was opened or typed: (kind, value)."""
+    if target.startswith("file://"):
+        target = urllib.parse.unquote(urllib.parse.urlsplit(target).path)
+    if re.match(r"https?://", target):
+        u = urllib.parse.urlsplit(target)
+        host, parts = (u.hostname or "").lower(), [p for p in u.path.split("/") if p]
+        if host == "aur.archlinux.org" and parts:
+            name = re.sub(r"\.git$", "", parts[-1])
+            if name_ok("aur", name) and (parts[0] == "packages" or len(parts) == 1):
+                return "aur", name
+        if host in ("archlinux.org", "www.archlinux.org", "archlinuxarm.org") and len(parts) >= 3 and parts[0] == "packages" and name_ok("arch", parts[-1]):
+            return "arch", parts[-1]
+        if host == "flathub.org" and parts and name_ok("flathub", parts[-1]):
+            return "flathub", parts[-1]
+        if u.scheme == "https" and file_kind(parts[-1] if parts else ""):
+            return "download", target
+        if host in ("github.com", "gitlab.com", "codeberg.org") and len(parts) >= 2:
+            return "search", re.sub(r"\.git$", "", parts[1])
+        return "unknown", target
+    if os.path.isfile(target):
+        return file_kind(target) or "unknown", os.path.abspath(target)
+    return ("unknown", target) if "/" in target else ("search", target)
+
+
+def file_kind(path):
+    name = path.lower()
+    if re.search(r"\.pkg\.tar(\.(zst|xz|gz|bz2))?$", name):
+        return "package"
+    if name.endswith(".appimage"):
+        return "appimage"
+    if name.endswith((".flatpakref", ".flatpak")):
+        return "flatpak"
+    if name.endswith((".deb", ".rpm")):
+        return "foreign"
+    return None
+
+
+def elf_machine(path):
+    """The processor a program was built for, as `uname -m` says it. None when it can't be told."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+    except OSError:
+        return None
+    if head[:4] != b"\x7fELF" or len(head) < 20:
+        return None
+    return {62: "x86_64", 183: "aarch64", 3: "i686", 40: "armv7l"}.get(int.from_bytes(head[18:20], "little"))
+
+
+# ---- doing it, in a terminal ----
+
+
+def say(text):
+    print(f"\n\033[1m==> {text}\033[0m", flush=True)
+
+
+def do(*command, **more):
+    return subprocess.run(command, **more).returncode == 0
+
+
+def yes(question):
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+
+
+def update_first():
+    """An old package list points at files the mirrors have dropped. Arch wants the whole system updated then, not one package."""
+    up = os.path.join(UP_ROOT, "bin/up-update")
+    if os.path.isfile(up):
+        # The restart after a kernel update can wait until you choose it.
+        return do("sudo", "env", "UP_FINISH_REBOOT_CMD=/usr/bin/true", "bash", up, "-y")
+    return do("sudo", "pacman", "-Syu")
+
+
+def pacman_install(*names):
+    if do("sudo", "pacman", "-S", "--needed", *names):
+        return True
+    print("\nThat didn't work. If the lines above say a file could not be found, this computer's package list is old.")
+    if not yes("Update the system first, then try again?"):
+        return False
+    update_first()
+    return do("sudo", "pacman", "-S", "--needed", *names)
+
+
+def ready_flatpak():
+    if not shutil.which("flatpak"):
+        say("Adding Flatpak")
+        if not pacman_install("flatpak", "xdg-desktop-portal-gtk"):
+            return False
+    return do("flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB)
+
+
+def link_flatpaks(exports=None, launchers=None):
+    """Up's menu learns about Flatpak's folder at the next sign-in. A link shows a new app right away."""
+    exports = exports or os.path.join(DATA, "flatpak/exports/share/applications")
+    launchers = launchers or LAUNCHERS
+    os.makedirs(launchers, exist_ok=True)
+    for f in os.listdir(launchers):
+        path = os.path.join(launchers, f)
+        if os.path.islink(path) and os.readlink(path).startswith(exports + "/") and not os.path.exists(path):
+            os.unlink(path)
+    for f in os.listdir(exports) if os.path.isdir(exports) else []:
+        path = os.path.join(launchers, f)
+        if f.endswith(".desktop") and not os.path.lexists(path):
+            os.symlink(os.path.join(exports, f), path)
+
+
+def ready_yay():
+    if shutil.which("yay"):
+        # Building needs these. They are asked for only when something is missing.
+        have = set(output("pacman", "-Qq", "base-devel", "git").split())
+        return have >= {"base-devel", "git"} or do("sudo", "pacman", "-S", "--needed", "base-devel", "git")
+    say("Adding yay, the program that builds AUR packages")
+    script = os.path.join(UP_ROOT, "configs/scripts/install-yay.sh")
+    log = "/var/log/up/install.log"
+    if platform.machine() == "aarch64" and os.path.isfile(script):
+        # Up's script would add a package store that has nothing for ARM, and break every later install.
+        print("Up Linux has no yay for ARM computers yet, so AUR packages can't be installed. Try Arch or Flathub.")
+        return False
+    if os.path.isfile(script):
+        # The AUR is a busy site that now and then refuses a download, so it is asked three times.
+        for wait in (0, 10, 30):
+            time.sleep(wait)
+            do("sudo", "bash", "-c", 'source "$1"; install_yay', "bash", script)
+            if shutil.which("yay"):
+                return True
+    print("yay could not be added, so AUR packages can't be installed yet. Try again in a few minutes. The last lines of its log:")
+    do("sudo", "tail", "-n", "12", log)
+    return False
+
+
+def install(store, name):
+    if not name_ok(store, name) or store == "appimage":
+        print(f"That isn't a name {STORES.get(store, store)} uses: {name}")
+        return False
+    if store == "arch":
+        say(f"Installing {name} from Arch")
+        return pacman_install(name)
+    if store == "flathub":
+        say(f"Installing {name} from Flathub")
+        done = ready_flatpak() and do("flatpak", "install", "--user", "flathub", name)
+        link_flatpaks()
+        return done
+    say(f"Installing {name} from the AUR")
+    print("AUR packages are written by users and nobody checks them first. Only go on if you trust this one.")
+    print(f"About it: https://aur.archlinux.org/packages/{name}")
+    if not ready_yay():
+        return False
+    if yes("Read its build script first?"):
+        script = output("yay", "-Gp", name)
+        subprocess.run([shutil.which("less") or "cat"], input=script or "It could not be downloaded.", text=True)
+    return yes(f"Install {name}?") and do("yay", "-S", "--needed", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None", name)
+
+
+def remove(store, name):
+    if not name_ok(store, name) or (store == "arch" and KEEP.fullmatch(name)):
+        print(f"{name} can't be removed here.")
+        return False
+    if store in ("arch", "aur"):
+        return do("sudo", "pacman", "-Rs", name)
+    if store == "flathub":
+        done = do("flatpak", "uninstall", name)
+        link_flatpaks()
+        return done
+    launcher = os.path.join(LAUNCHERS, f"modc-appimage-{name}.desktop")
+    if not os.path.isfile(launcher) or not yes(f"Remove {name}?"):
+        return False
+    for path in (os.path.join(APPIMAGES, f"{name}.AppImage"), launcher, os.path.join(DATA, "modc-get", f"{name}.png"), os.path.join(DATA, "modc-get", f"{name}.svg")):
+        if os.path.isfile(path):
+            os.unlink(path)
+    return True
+
+
+def entry_value(text, key):
+    m = re.search(rf"^{key}=(.*)$", text.split("\n[", 1)[0] if text.startswith("[Desktop Entry]") else text, re.M)
+    return m[1].strip() if m else ""
+
+
+def add_appimage(path):
+    built = elf_machine(path)
+    if built is None:
+        print("This file isn't a working AppImage. Download it again.")
+        return False
+    if built != platform.machine():
+        print(f"This AppImage is for {built} computers. This one is {platform.machine()}, so it can't run here.")
+        print("Look for an ARM (aarch64) download, or search for the app in Get Apps." if platform.machine() == "aarch64" else "Look for an x86_64 download, or search for the app in Get Apps.")
+        return False
+    print("An AppImage comes straight from whoever made it, and no store has checked it.")
+    if not yes(f"Add {os.path.basename(path)}?"):
+        return False
+    stem = re.sub(r"\.appimage$", "", os.path.basename(path), flags=re.I)
+    name = re.sub(r"[^A-Za-z0-9._+-]", "-", re.sub(r"[-_.](x86_64|amd64|aarch64|arm64|linux)\b", "", stem, flags=re.I)).strip("-.") or "app"
+    os.makedirs(APPIMAGES, exist_ok=True)
+    os.makedirs(LAUNCHERS, exist_ok=True)
+    place = os.path.join(APPIMAGES, f"{name}.AppImage")
+    if os.path.abspath(path) != place:
+        shutil.copyfile(path, place + ".new")
+        os.replace(place + ".new", place)
+    os.chmod(place, 0o755)
+    if not os.path.exists("/usr/lib/libfuse.so.2") and shutil.which("pacman") and output("pacman", "-Si", "fuse2"):
+        say("Many AppImages need fuse2")
+        do("sudo", "pacman", "-S", "--needed", "fuse2")
+    title, about, icon, groups = name, "", "application-x-executable", "Utility;"
+    with tempfile.TemporaryDirectory() as tmp:
+        for part in ("*.desktop", "*.png", "*.svg", "usr/share/applications/*.desktop", "usr/share/icons/hicolor/*/apps/*"):
+            try:
+                subprocess.run([place, "--appimage-extract", part], cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                break
+        root = os.path.join(tmp, "squashfs-root")
+        # The files at the top are often links to the real ones. A link that leads out of the AppImage is left alone.
+        files = [f for d, _, fs in os.walk(root) for f in (os.path.join(d, n) for n in fs) if os.path.isfile(f) and os.path.realpath(f).startswith(os.path.realpath(root) + "/")]
+        entries = [f for f in files if f.endswith(".desktop")]
+        for f in [f for f in entries if os.path.dirname(f) == root][:1] or entries[:1]:
+            with open(f, encoding="utf-8", errors="replace") as text:
+                text = text.read(100_000).strip()
+            title, about, groups = entry_value(text, "Name") or title, entry_value(text, "Comment"), entry_value(text, "Categories") or groups
+        pictures = sorted((f for f in files if f.endswith((".png", ".svg")) and os.path.getsize(f) > 0), key=os.path.getsize, reverse=True)
+        if pictures:
+            icon = os.path.join(DATA, "modc-get", name + pictures[0][-4:])
+            os.makedirs(os.path.dirname(icon), exist_ok=True)
+            shutil.copyfile(pictures[0], icon)
+    # In Exec, a quoted path keeps its spaces, and a % is written twice.
+    quoted = '"' + re.sub(r'(["`$\\])', r"\\\1", place).replace("%", "%%") + '"'
+    how = "" if os.path.exists("/usr/lib/libfuse.so.2") else "env APPIMAGE_EXTRACT_AND_RUN=1 "
+    with open(os.path.join(LAUNCHERS, f"modc-appimage-{name}.desktop"), "w", encoding="utf-8") as f:
+        f.write(f"[Desktop Entry]\nType=Application\nName={title}\nComment={about}\nExec={how}{quoted} %U\nIcon={icon}\nTerminal=false\nCategories={groups}\n")
+    print(f"{title} is in the Apps menu. The file is in {APPIMAGES}.")
+    return True
+
+
+def download(url):
+    folder = output("xdg-user-dir", "DOWNLOAD").strip()
+    if not folder or os.path.realpath(folder) == os.path.realpath(HOME):
+        folder = os.path.join(HOME, "Downloads")
+    os.makedirs(folder, exist_ok=True)
+    name = os.path.basename(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).lstrip(".-")
+    path = os.path.join(folder, name)
+    say(f"Downloading {name}")
+    return path if do("curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "-o", path, "--", url) else None
+
+
+def install_file(kind, value):
+    if kind == "download":
+        print(f"From: {value}")
+        if not yes("Download and install this?"):
+            return False
+        path = download(value)
+        done = bool(path) and install_file(file_kind(path), path)
+        if done and file_kind(path) == "appimage":
+            os.unlink(path)  # it has its place in Applications now
+        return done
+    if kind == "package":
+        say(f"Installing {os.path.basename(value)}")
+        print(output("pacman", "-Qip", value))
+        return do("sudo", "pacman", "-U", value)
+    if kind == "flatpak":
+        done = ready_flatpak() and do("flatpak", "install", "--user", value)
+        link_flatpaks()
+        return done
+    if kind == "appimage":
+        return add_appimage(value)
+    return False
+
+
+def in_terminal(*arguments):
+    """Opens a terminal that does one job and waits, so its last lines can be read."""
+    me = [sys.executable, os.path.realpath(__file__), *arguments, "--wait"]
+    terminal = next((t for t in ("alacritty", "xterm") if shutil.which(t)), None)
+    if not terminal:
+        return None
+    look = ["--class", "modc-get-terminal", "--title", "Get Apps"] if terminal == "alacritty" else ["-T", "Get Apps"]
+    return subprocess.Popen([terminal, *look, "-e", *me])
+
+
+# ---- the window ----
+
+
+def window(first=""):
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+
+    GLib.set_prgname("modc-get")
+    GLib.set_application_name("Get Apps")
+    Gtk.Window.set_default_icon_name("system-software-install")
+
+    class App(Gtk.Application):
+        def __init__(self):
+            super().__init__(application_id="com.myowndatacenter.GetApps", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.window = None
+            self.turn = 0
+            self.timer = 0
+
+        def do_command_line(self, line):
+            words = line.get_arguments()[1:]
+            self.activate()
+            if words:
+                self.box.set_text(" ".join(words))
+                self.tabs.set_visible_child_name("find")
+            return 0
+
+        def do_activate(self):
+            if self.window:
+                self.window.present()
+                return
+            self.window = Gtk.ApplicationWindow(application=self, title="Get Apps")
+            self.window.set_default_size(760, 620)
+            self.tabs = Gtk.Stack()
+            switch = Gtk.StackSwitcher(stack=self.tabs)
+            server = Gtk.Button(label="Server apps")
+            server.set_tooltip_text("Open the App Store in My Own Data Center: apps that run on this server, for all your devices")
+            server.connect("clicked", lambda _b: subprocess.Popen([os.path.join(os.path.dirname(os.path.realpath(__file__)), "modc"), "open", "store"]))
+            top = Gtk.Box(border_width=12)
+            top.pack_start(switch, False, False, 0)
+            top.pack_end(server, False, False, 0)
+            whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            whole.pack_start(top, False, False, 0)
+            whole.pack_start(self.tabs, True, True, 0)
+
+            find = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12, margin_top=0)
+            self.box = Gtk.SearchEntry(placeholder_text="Search for an app, or paste a link")
+            self.box.connect("changed", self.typed)
+            self.box.connect("activate", lambda _e: self.look())
+            find.pack_start(self.box, False, False, 0)
+            self.note = Gtk.Label(xalign=0, wrap=True)
+            self.note.get_style_context().add_class("dim-label")
+            find.pack_start(self.note, False, False, 0)
+            self.found = self.list()
+            find.pack_start(self.scroll(self.found), True, True, 0)
+            self.tabs.add_titled(find, "find", "Find")
+
+            have = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12, margin_top=0)
+            self.have = self.list()
+            have.pack_start(self.scroll(self.have), True, True, 0)
+            self.tabs.add_titled(have, "have", "Installed")
+            self.tabs.connect("notify::visible-child-name", lambda *_a: self.tabs.get_visible_child_name() == "have" and self.show_installed())
+
+            self.window.add(whole)
+            self.window.connect("key-press-event", self.key)
+            self.hint()
+            self.window.show_all()
+            self.box.grab_focus()
+
+        def list(self):
+            rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE, activate_on_single_click=False)
+            rows.connect("row-activated", lambda _l, row: hasattr(row, "act") and row.act())
+            return rows
+
+        def scroll(self, child):
+            area = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, shadow_type=Gtk.ShadowType.IN)
+            area.add(child)
+            return area
+
+        def hint(self):
+            self.note.set_text("Arch is tested by the people who make this system. Flathub apps run apart from the rest. The AUR is written by users.")
+
+        # Down goes from the search box into the list; typing anywhere goes back to the box.
+        def key(self, _window, event):
+            name = Gdk.keyval_name(event.keyval) or ""
+            ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+            if name == "Escape" and not self.box.get_text():
+                self.window.close()
+                return True
+            if ctrl and name in ("w", "q"):
+                self.window.close()
+                return True
+            if ctrl and name in ("1", "2"):
+                self.tabs.set_visible_child_name("find" if name == "1" else "have")
+                return True
+            if self.tabs.get_visible_child_name() == "find":
+                if name == "Down" and self.box.has_focus():
+                    row = self.found.get_row_at_index(0)
+                    if row:
+                        self.found.select_row(row)
+                        row.grab_focus()
+                    return True
+                if not self.box.has_focus():
+                    return self.box.handle_event(event)
+            return False
+
+        def typed(self, _box):
+            if self.timer:
+                GLib.source_remove(self.timer)
+            self.timer = GLib.timeout_add(450, self.look)
+
+        def look(self):
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+            text = self.box.get_text().strip()
+            self.turn += 1
+            turn = self.turn
+            if len(text) < 2:
+                self.fill(self.found, [])
+                self.hint()
+                return False
+            kind, value = understand(text)
+            if kind in ("arch", "flathub", "aur"):
+                self.fill(self.found, [{"store": kind, "id": value, "name": value, "about": text, "installed": False}])
+                self.note.set_text("From the link you pasted:")
+                return False
+            if kind in ("download", "package", "appimage", "flatpak"):
+                self.fill(self.found, [{"store": kind, "id": value, "name": os.path.basename(value), "about": value, "installed": False}])
+                self.note.set_text("This installs one file:")
+                return False
+            if kind == "foreign":
+                text = package_name(value)
+            elif kind == "unknown":
+                self.fill(self.found, [])
+                self.note.set_text("That link isn't an app this computer can install. Try the app's name.")
+                return False
+            else:
+                text = value
+            self.note.set_text("Searching…")
+            threading.Thread(target=lambda: GLib.idle_add(self.show, turn, text, *search(text)), daemon=True).start()
+            return False
+
+        def show(self, turn, text, rows, silent):
+            if turn != self.turn:
+                return False
+            self.fill(self.found, rows)
+            lines = []
+            if silent:
+                lines.append(f"{' and '.join(STORES[s] for s in silent)} didn't answer, so {'its' if len(silent) == 1 else 'their'} apps are missing here.")
+            if not rows:
+                lines.append(f"Nothing found for “{text}”.")
+            self.note.set_text(" ".join(lines) or f"{len(rows)} found")
+            return False
+
+        def show_installed(self):
+            threading.Thread(target=lambda rows=None: GLib.idle_add(self.fill, self.have, installed()), daemon=True).start()
+
+        def fill(self, area, rows):
+            for child in area.get_children():
+                area.remove(child)
+            for item in rows:
+                line = Gtk.Box(spacing=12, border_width=8)
+                words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                top = Gtk.Box(spacing=8)
+                name = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+                name.set_markup(f"<b>{GLib.markup_escape_text(item['name'])}</b>")
+                top.pack_start(name, False, False, 0)
+                store = Gtk.Label(label=STORES.get(item["store"], "File"))
+                store.get_style_context().add_class("dim-label")
+                top.pack_start(store, False, False, 0)
+                words.pack_start(top, False, False, 0)
+                about = Gtk.Label(label=item["about"], xalign=0, ellipsize=Pango.EllipsizeMode.END)
+                about.set_tooltip_text(item["about"])
+                words.pack_start(about, False, False, 0)
+                line.pack_start(words, True, True, 0)
+                takes_away = item["installed"]
+                button = Gtk.Button(label="Remove" if takes_away else "Install", valign=Gtk.Align.CENTER)
+                blocked = takes_away and item["store"] == "arch" and KEEP.fullmatch(item["id"])
+                if blocked:
+                    button.set_label("Installed")
+                    button.set_sensitive(False)
+                row = Gtk.ListBoxRow()
+                row.act = lambda item=item, off=blocked: None if off else self.start(item)
+                button.connect("clicked", lambda _b, row=row: row.act())
+                line.pack_end(button, False, False, 0)
+                row.add(line)
+                area.add(row)
+            area.show_all()
+            # Up's compositor can leave part of a window unpainted in a virtual machine. Drawing all of it repairs that.
+            GLib.timeout_add(400, lambda: self.window.queue_draw() or False)
+            return False
+
+        def start(self, item):
+            if item["store"] in ("download", "package", "appimage", "flatpak") and not item["installed"]:
+                job = in_terminal("--file", item["id"])
+            else:
+                job = in_terminal("--remove" if item["installed"] else "--install", item["store"], item["id"])
+            if job is None:
+                self.note.set_text("No terminal was found to install it in.")
+                return
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, job.pid, lambda *_a: (self.look() if self.tabs.get_visible_child_name() == "find" else self.show_installed()) and None)
+
+    return App().run(["modc-get", *([first] if first else [])])
+
+
+def main(argv):
+    wait = "--wait" in argv
+    argv = [a for a in argv if a != "--wait"]
+    has_window = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    done = None
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__.strip())
+        return 0
+    if argv[:1] == ["--search"]:
+        rows, silent = search(" ".join(argv[1:]))
+        for row in rows:
+            print(f"{row['store']:<8} {row['id']:<40} {'installed ' if row['installed'] else ''}{row['about']}")
+        for store in silent:
+            print(f"{STORES[store]} didn't answer", file=sys.stderr)
+        return 0 if rows else 1
+    if argv[:1] == ["--install"] and len(argv) == 3:
+        done = install(argv[1], argv[2])
+    elif argv[:1] == ["--remove"] and len(argv) == 3:
+        done = remove(argv[1], argv[2])
+    elif argv[:1] == ["--file"] and len(argv) == 2:
+        done = install_file(*understand(argv[1]))
+    elif argv[:1] and argv[0].startswith("-"):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    else:
+        text = " ".join(argv)
+        kind, value = understand(text) if text else ("search", "")
+        if kind in ("package", "appimage", "flatpak", "download"):
+            if has_window and not sys.stdin.isatty():
+                return 0 if in_terminal("--file", value) else 1
+            done = install_file(kind, value)
+        elif has_window:
+            return window(package_name(value) if kind == "foreign" else text)
+        elif kind in ("arch", "flathub", "aur"):
+            done = install(kind, value)
+        else:
+            return main(["--search", package_name(value) if kind == "foreign" else value]) if text else main(["--help"])
+    print(f"\n{'Done.' if done else 'Nothing was changed, or it did not finish. The reason is above.'}")
+    if wait:
+        try:
+            input("Press Enter to close this window.")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    return 0 if done else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -21,4 +21,8 @@ mkdir -p "$(dirname "$seen")"
 touch "$seen"
 address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 note -t 30000 "My Own Data Center is ready" "Sign in with your Up name and password.${address:+ From other devices: http://$address:7780}"
-exec "$HOME/.local/bin/modc" app
+"$HOME/.local/bin/modc" app &
+# After the window, so its picker is on top. Escape keeps the keyboard mode.
+sleep 6
+"$HOME/.local/bin/modc" mode ask || true
+wait

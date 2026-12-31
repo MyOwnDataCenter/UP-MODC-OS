@@ -66,7 +66,9 @@ fi
 # --- The live system
 printf 'UP_MODC_UP_VERSION=%s\nUP_MODC_MODC_VERSION=%s\n' "$up_version" "$modc_version" >"$P/airootfs/usr/local/share/up-modc/versions"
 install -Dm755 "$here/live/up-modc-install" "$P/airootfs/usr/local/bin/up-modc-install"
+install -Dm755 "$here/live/hand-over-password" "$P/airootfs/usr/local/bin/hand-over-password"
 echo 'file_permissions["/usr/local/bin/up-modc-install"]="0:0:755"' >>"$P/profiledef.sh"
+echo 'file_permissions["/usr/local/bin/hand-over-password"]="0:0:755"' >>"$P/profiledef.sh"
 # mkarchiso gives every file mode 644 unless it is listed, so the scripts are listed.
 (cd "$P/airootfs" && find usr/local/share/up-modc -type f -perm /111 -not -path '*/.git/*' -not -path '*/up-modc/source/*' -printf 'file_permissions["/%p"]="0:0:755"\n') >>"$P/profiledef.sh"
 packages="$P/packages.$arch"

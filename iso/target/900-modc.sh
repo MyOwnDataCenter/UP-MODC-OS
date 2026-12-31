@@ -48,6 +48,8 @@ EOF
 
 if [ "$(uname -m)" = aarch64 ] && [ -f "$here/up-commit" ]; then
 	# The ISO carried Joe's packages and a few changes for ARM. Both were only for installing.
+	# Joe has no ARM packages online yet, so the one that builds AUR packages is installed while his are at hand.
+	pacman -S --needed --noconfirm yay base-devel || warn "yay was not installed, so Get Apps can't install from the AUR"
 	sed -i '/^\[up-pkgs\]$/,/^SigLevel/d' /etc/pacman.conf
 	rm -rf /var/lib/up-modc-pkgs /var/lib/pacman/sync/up-pkgs.*
 	git -C /usr/local/share/up reset --quiet --hard "$(cat "$here/up-commit")" || warn "Up's own files were not put back"
@@ -79,9 +81,13 @@ if [ "$ok" = 1 ]; then
 	[ -z "$missing" ] || { warn "still missing: ${missing//$'\n'/ }"; ok=0; }
 
 	say "creating your account"
-	if [ -f "$STATE/password_$user.answer" ]; then
-		head -n 1 "$STATE/password_$user.answer" | as_user node "$base/app/omarchyd/cli.mjs" create-owner --password-stdin --data "$base/omarchyd" ||
+	# Up deletes its password file. The live system hands the password over once, through a pipe.
+	if [ -p "$STATE/modc-owner" ]; then
+		timeout 20 head -n 1 "$STATE/modc-owner" | as_user node "$base/app/omarchyd/cli.mjs" create-owner --password-stdin --data "$base/omarchyd" ||
 			{ warn "the account was not created; you will be asked for it after the first start"; ok=0; }
+	else
+		warn "the password did not arrive; you will be asked for one after the first start"
+		ok=0
 	fi
 fi
 rm -rf "$here" /root/up/migrations/900-modc.sh

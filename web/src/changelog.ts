@@ -2,6 +2,17 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1D',
+		date: '2026-12-30',
+		title: 'Get Apps, and a mouse mode for Up Linux',
+		added: [
+			'On Up Linux, Get Apps finds and installs Linux apps from Arch, Flathub and the AUR in one search. It opens downloaded packages, AppImages and Flatpaks too.',
+			'On Up Linux, choose how the desktop works: keyboard mode, with tiled windows, or mouse mode, with windows you drag and a taskbar.',
+			'On Up Linux, Super+Shift+S opens My Own Data Center, Super+Shift+I opens Get Apps and Super+Shift+T changes the mode.',
+		],
+		fixed: ['On Up Linux, switching the theme on a slow computer finishes. It stopped after two minutes and left the old theme.', 'Software update asks you to run the installer again once, to add these.'],
+	},
+	{
 		version: '1.0.1C',
 		date: '2026-12-30',
 		title: 'Caught up with My Own Data Center',

@@ -386,3 +386,55 @@ test('a theme switch on a slow computer is not stopped halfway', async () => {
 	await runInUpSession('/x/bin/up-switch-theme', ['--theme', 'nord'], {home: '/home/casey', find: async () => null, exec: async (_cmd, _args, options) => ((given = options), {ok: true, out: ''})})
 	assert.ok(given.timeout >= 600_000)
 })
+
+const python = (name, code, ...args) => {
+	const py = `
+import importlib.machinery, importlib.util, json, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader('m', sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader('m', loader)); loader.exec_module(m)
+print(json.dumps(${code}))`
+	const r = spawnSync('python3', ['-c', py, fileURLToPath(new URL(`../bin/${name}`, import.meta.url)), ...args], {encoding: 'utf8'})
+	assert.equal(r.status, 0, r.stderr)
+	return JSON.parse(r.stdout)
+}
+
+test('Get Apps: links and files go to the right place, and nothing else does', () => {
+	const at = (text) => python('modc-get', 'm.understand(sys.argv[2])', text)
+	assert.deepEqual(at('https://aur.archlinux.org/packages/spotify'), ['aur', 'spotify'])
+	assert.deepEqual(at('https://archlinux.org/packages/extra/x86_64/gimp/'), ['arch', 'gimp'])
+	assert.deepEqual(at('https://flathub.org/en/apps/org.gimp.GIMP'), ['flathub', 'org.gimp.GIMP'])
+	assert.deepEqual(at('https://github.com/obsproject/obs-studio'), ['search', 'obs-studio'])
+	assert.equal(at('https://example.com/Foo-x86_64.AppImage')[0], 'download')
+	assert.equal(at('http://example.com/Foo.AppImage')[0], 'unknown')
+	assert.equal(at('/etc/passwd')[0], 'unknown')
+	assert.deepEqual(python('modc-get', '[m.package_name(n) for n in ["code_1.99.0-1_amd64.deb", "google-chrome-stable_current_amd64.deb", "zoom_x86_64.rpm"]]'), ['code', 'google-chrome', 'zoom'])
+	// A name never becomes an option, a path or a second command.
+	assert.deepEqual(python('modc-get', '[m.name_ok(s, n) for s, n in [("arch", "gimp"), ("aur", "--noconfirm"), ("arch", "a;b"), ("flathub", "../x"), ("appimage", "../x"), ("flathub", "org.gimp.GIMP"), ("other", "x")]]'), [true, false, false, false, false, true, false])
+})
+
+test('Get Apps: what was typed comes first, then the safer store', () => {
+	const rows = python('modc-get', `[r["store"] + ":" + r["id"] for r in m.rank(
+ m.parse_aur({"results": [{"Name": "gimp-git", "NumVotes": 9}, {"Name": "--bad"}]})
+ + m.parse_flathub({"hits": [{"app_id": "org.gimp.GIMP", "name": "GNU Image Manipulation Program"}, {"app_id": "org.only.Arm", "name": "gimp", "arches": ["aarch64"]}]}, "x86_64")
+ + m.parse_pacman("extra/gimp 3.0-1 [installed]\\n    Image editor\\nextra/xgimp 1-1\\n    x\\n"), ["gimp"])]`)
+	assert.deepEqual(rows, ['arch:gimp', 'flathub:org.gimp.GIMP', 'aur:gimp-git', 'arch:xgimp'])
+	assert.deepEqual(python('modc-get', '[bool(m.KEEP.fullmatch(n)) for n in ["linux", "linux-aarch64", "i3-wm", "xorg-server", "gimp"]]'), [true, true, true, true, false])
+})
+
+test('mouse and keyboard mode: i3 accepts both, on top of Up’s own shortcuts', {skip: spawnSync('i3', ['--version']).status !== 0 && 'i3 is needed'}, async (t) => {
+	const dir = await mkdtemp(join(os.tmpdir(), 'modc-mode-'))
+	t.after(() => rm(dir, {recursive: true, force: true}))
+	for (const mode of ['keyboard', 'mouse']) {
+		const text = python('modc-mode', 'm.config_for(sys.argv[2], "/home/casey/.local/bin/modc")', mode)
+		const file = join(dir, `${mode}.conf`)
+		await writeFile(file, `# i3 config file (v4)\nfont pango:monospace 8\n${text}`)
+		assert.equal(spawnSync('i3', ['-C', '-c', file], {encoding: 'utf8'}).status, 0)
+		assert.equal(python('modc-mode', 'm.current(sys.argv[2])', file), mode)
+		assert.equal(/--taskbar/.test(text), mode === 'mouse')
+	}
+	assert.equal(python('modc-mode', 'm.current("/none")'), 'keyboard')
+	// A bar is a dock, not a window to list. A hidden window still is one.
+	const tree = {type: 'root', nodes: [{type: 'dockarea', nodes: [{id: 1, window: 9, name: 'bar'}]}, {type: 'workspace', name: '__i3_scratch', floating_nodes: [{type: 'floating_con', nodes: [{id: 2, window: 8, name: 'Notes', window_type: 'normal'}]}]}]}
+	assert.deepEqual(python('modc-mode', '[[w["id"], w["workspace"], w["floating"]] for w in m.windows(json.loads(sys.argv[2]))]', JSON.stringify(tree)), [[2, '__i3_scratch', true]])
+})
