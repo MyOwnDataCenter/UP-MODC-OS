@@ -46,6 +46,11 @@ as_user tee "$home/.config/up/overrides/modc.conf" >/dev/null <<EOF
 exec --no-startup-id $lib/welcome
 EOF
 
+# The ISO's copy of Up can carry a fix that only the install needs. From here on these are Joe's own files.
+if [ -f "$here/up-commit" ]; then
+	git -C /usr/local/share/up reset --quiet --hard "$(cat "$here/up-commit")" || warn "Up's own files were not put back"
+fi
+
 # Some computers forget the boot entry the installer adds. This file is where they look then.
 if [ -f /boot/EFI/GRUB/grubx64.efi ] && [ ! -e /boot/EFI/BOOT/BOOTX64.EFI ]; then
 	mkdir -p /boot/EFI/BOOT
