@@ -95,7 +95,8 @@ export async function runInUpSession(cmd, args, {root = UP_ROOT, home, find = fi
 	const session = await find()
 	const env = {HOME: home, UP_ROOT: root, PATH: `${join(root, 'bin')}:/usr/local/bin:/usr/bin`, ...(session ? xSessionEnv(session) : {})}
 	// Switching a theme restarts Up's bar from inside the command. Only the command itself ends with it.
-	const r = await exec('systemd-run', ['--user', '--wait', '--collect', '--quiet', '--pipe', '--property=KillMode=process', ...Object.entries(env).map(([key, value]) => `--setenv=${key}=${value}`), cmd, ...args], {timeout: 120_000})
+	// Up saves the choice last. Stopped before that, a slow computer is left with half a theme, so it gets ten minutes.
+	const r = await exec('systemd-run', ['--user', '--wait', '--collect', '--quiet', '--pipe', '--property=KillMode=process', ...Object.entries(env).map(([key, value]) => `--setenv=${key}=${value}`), cmd, ...args], {timeout: 600_000})
 	if (r.ok) return r.out ?? ''
 	const why = r.err.trim().split('\n').pop()
 	throw new Error(why && !why.startsWith('Command failed') ? why : `Up’s ${basename(cmd)} didn’t finish. Run it in a terminal on the server to see why.`)

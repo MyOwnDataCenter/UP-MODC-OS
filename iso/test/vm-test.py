@@ -368,11 +368,14 @@ def use():
     until(lambda: state() == ["tokyo-night", wallpaper], 60)
     took = time.time() - t
     nap(12)
-    check("Switching to one keeps the wallpaper", state() == ["tokyo-night", wallpaper], f"{state()} after {took:.0f}s, expected {wallpaper}; {b}")
+    check("Switching to one keeps the wallpaper", state() == ["tokyo-night", wallpaper], f"{state()} after {took:.0f}s, expected {wallpaper}; {b} {[t.get('job') for t in (web.get('omarchy.themes') or {}).get('installed') or [] if t.get('job')]}")
     check("Up's bar is still there after the switch", ssh("pgrep -c -x upquick") != "0")
     ssh(as_user("i3-msg workspace 2"))
     nap(3)
     vm.shot("tokyo-night")
+    ssh(as_user("i3-msg workspace 1"))
+    nap(6)
+    vm.shot("app-window-tokyo-night")
     # What up-update does to Up's folder.
     left = ssh("cd /usr/local/share/up && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; git fetch -q --prune origin; git reset -q --hard origin/main && git clean -fdq; ls configs/themes/*.toml | wc -l; git status --porcelain | wc -l")
     check("The themes stay when Up updates itself", left.split()[-2:] == ["48", "0"], left)
@@ -426,6 +429,8 @@ def use():
     until(lambda: ssh("pgrep -x upquick"), 60)
     nap(12)
     vm.shot("signed-in-remotely")
+    # Nobody is watching from a browser here, so MODC covers the screen again: a plain black lock.
+    check("The screen is locked for people standing at it", until(lambda: ssh("pgrep -x i3lock"), 60))
     print(ssh("journalctl -b -p err --no-pager | tail -40"))
     vm.off()
 
