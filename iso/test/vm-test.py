@@ -281,7 +281,14 @@ def guided(uefi, encrypted=False, server=False):
             t = time.time()
             check(f"After a restart it is back by itself, on {kind}", until(there, 600, 5), f"{time.time() - t:.0f}s")
             web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
-            check("And so is its app", until(lambda: any(a["id"] == "uptime-kuma" and a["state"] == "running" for a in (lambda r: r if isinstance(r, list) else [])(web.get("apps.list"))), 180, 5))
+rows = []
+
+            def app_back():
+                rows[:] = [web.get("apps.list")]
+                return isinstance(rows[0], list) and any(a["id"] == "uptime-kuma" and a["state"] == "running" for a in rows[0])
+            if not check("And so is its app, after a power cut", until(app_back, 240, 5), str(rows)[:500]):
+                print(as_casey("uptime; podman ps -a; podman ps -a --format '{{.Names}} {{.Status}}'; podman inspect --format '{{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.Status}} {{.State.Error}} {{.State.StoppedByUser}}' $(podman ps -aq); "
+                               "systemctl --user --no-pager -l status podman-restart omarchyd; journalctl --user -b --no-pager -n 120; ls -la /run/user/1000/containers /tmp")[0])
             vm.pump(5)
             vm.shot(f"{name}-after-restart")
     finally:

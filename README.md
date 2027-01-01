@@ -40,8 +40,6 @@ The installer first asks what the computer should be:
   Center by itself, and then its screen shows the address to open and your user name, with a terminal sign-in below.
   It can also take SSH sign-ins from your home network. A laptop keeps running with its lid closed. `up-update` updates it.
 
-An encrypted disk needs its password typed at the computer at every start, also on a server.
-
 ## Install on a computer that already has Up Linux
 
 In a terminal, as your normal user (not with sudo). A terminal opened through MODC's connector works too:
