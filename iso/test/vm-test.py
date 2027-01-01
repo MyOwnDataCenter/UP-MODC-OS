@@ -210,6 +210,8 @@ def server_checks(vm, name, web, kind):
     check("SSH works with the name and password", code == 0 and who.endswith(USER), who[-200:])
     root, code = over_ssh("root", "id")
     check("SSH refuses root", code != 0, root[-200:])
+    # The web page answers a moment before the setup calls itself finished.
+    until(lambda: "http://" in as_casey("cat /etc/issue")[0], 120, 5)
     issue = as_casey("cat /etc/issue")[0]
     check("Its screen shows the address and the user name", re.search(r"http://\d+\.\d+\.\d+\.\d+:7780", issue) and USER in issue, issue)
     check("And not the password", PASSWORD not in issue and "the one you chose" in issue)
