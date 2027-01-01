@@ -829,7 +829,9 @@ export const appOmarchyColorsNow = (p: Prefs) => omarchyColorsFor(p)
 export const omarchyBackgroundUrl = (id?: string | null, key?: string | null) => `/api/omarchy/background/${id ?? 'current'}${!id && key ? `?v=${key}` : ''}`
 // Which system this server's own desktop is. Undefined until the server has answered.
 export const useServerDesktop = () =>
-	useQuery({queryKey: ['system.desktop'], queryFn: () => query<{id: 'up' | 'omarchy'; name: string; version: string | null}>('system.desktop'), staleTime: Infinity}).data
+	useQuery({queryKey: ['system.desktop'], queryFn: () => query<{id: 'up' | 'omarchy' | 'server'; name: string; version: string | null}>('system.desktop'), staleTime: Infinity}).data
+// Up Server has no desktop, so nothing offers to open one.
+export const useHasDesktop = () => useServerDesktop()?.id !== 'server'
 export function useOmarchyThemes(enabled = true) {
 	const q = useQuery({
 		queryKey: ['omarchy-themes'],

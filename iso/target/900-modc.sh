@@ -11,6 +11,8 @@ STATE=/up-state
 here=/root/up/up-modc
 lib=/usr/local/lib/up-modc
 var=/var/lib/up-modc
+# "server" when there is no desktop (server/setup.sh).
+edition=$(cat /etc/modc/edition 2>/dev/null || echo desktop)
 
 # Up copied its folder to /usr/local/share/up. That copy stays exactly Up's own.
 rm -rf /usr/local/share/up/up-modc /usr/local/share/up/migrations/900-modc.sh
@@ -40,11 +42,13 @@ chown -R "$user:$user" "$var/source"
 printf '%s\n' "$user" >"$var/user"
 printf 'waiting\n' >"$var/state"
 systemctl enable up-modc-setup.service
-as_user mkdir -p "$home/.config/up/overrides"
-as_user tee "$home/.config/up/overrides/modc.conf" >/dev/null <<EOF
+if [ "$edition" != server ]; then
+	as_user mkdir -p "$home/.config/up/overrides"
+	as_user tee "$home/.config/up/overrides/modc.conf" >/dev/null <<EOF
 # My Own Data Center: opens its window once, when it is ready after the first start.
 exec --no-startup-id $lib/welcome
 EOF
+fi
 
 if [ "$(uname -m)" = aarch64 ]; then
 	# The ISO carried Joe's packages and a few changes for ARM. Both were only for installing.
@@ -55,7 +59,7 @@ if [ "$(uname -m)" = aarch64 ]; then
 fi
 
 # The ISO's copy of Up can carry a fix that only the install needs. From here on these are Joe's own files.
-if [ -f "$here/up-commit" ]; then
+if [ "$edition" != server ] && [ -f "$here/up-commit" ]; then
 	git -C /usr/local/share/up reset --quiet --hard "$(cat "$here/up-commit")" || warn "Up's own files were not put back"
 fi
 

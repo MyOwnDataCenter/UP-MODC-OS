@@ -61,6 +61,11 @@ install -Dm755 "$here/target/900-modc.sh" "$tree/migrations/900-modc.sh"
 install -d "$tree/up-modc"
 install -m755 "$here/target/first-start" "$here/target/welcome" "$tree/up-modc/"
 install -m644 "$here/target/up-modc-setup.service" "$tree/up-modc/"
+cp -r "$here/target/server" "$tree/up-modc/server"
+# The server edition changes a few words in Up's installer when it starts. Better to find out here that they moved.
+cp -r "$tree" "$work/try-server"
+"$work/try-server/up-modc/server/prepare-installer" "$work/try-server" server
+rm -rf "$work/try-server"
 printf '/migrations/900-modc.sh\n/up-modc/\n' >>"$tree/.git/info/exclude"
 [ -z "$(git -C "$tree" status --porcelain)" ] || { echo "Up's files were changed:" >&2; git -C "$tree" status --short >&2; exit 1; }
 git -c safe.directory='*' clone --quiet --depth 1 "file://$root" "$tree/up-modc/source"

@@ -220,8 +220,9 @@ export function managerAccess(input: {
 	desktopGranted: boolean
 	desktopOk: boolean
 	guestRunning: boolean
+	serverDesktop?: boolean
 }): {terminal: boolean; desktop: boolean} {
-	if (input.kind === 'server') return {terminal: input.serverTerminal, desktop: input.owner}
+	if (input.kind === 'server') return {terminal: input.serverTerminal, desktop: input.owner && input.serverDesktop !== false}
 	if (input.kind === 'computer')
 		return {
 			terminal: input.linkOnline && input.terminalGranted,

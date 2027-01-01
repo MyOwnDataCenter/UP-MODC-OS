@@ -1,0 +1,37 @@
+#!/bin/bash
+# Makes Up's installer install the chosen edition. Run again with the other one, it changes back.
+#   prepare-installer UP_FOLDER desktop|server
+set -euo pipefail
+cd "$1"
+keep=up-modc/up-installer
+if [ ! -d "$keep" ]; then
+	mkdir "$keep"
+	cp -p setup.sh install.sh configs/scripts/input-watcher.sh "$keep/"
+fi
+cp -p "$keep/setup.sh" "$keep/install.sh" .
+cp -p "$keep/input-watcher.sh" configs/scripts/
+[ "$2" = server ] || exit 0
+
+cp up-modc/server/setup.sh setup.sh
+chmod 755 setup.sh
+sed -i -e 's/From Arch ISO to Full Tiling Desktop with Theme Support/Your own server, without a desktop/' \
+	-e 's/^8\. XLibre Repo Setup$/8. Server Packages/' \
+	-e 's/^9\. Essential Packages$/9. GRUB \& Services/' \
+	-e 's/^10\. System Packages$/10. My Own Data Center/' \
+	-e '/^1[1-4]\. /d' \
+	-e 's/^15\. Welcome to Up Linux$/11. Welcome to Up Server/' install.sh
+sed -i -e 's/Would you like to set up SSH key authentication?/Sign in from other computers with SSH, too?/' \
+	-e 's/This allows secure remote access to your system\./Only from your home network, with your user name and password. The web page has a terminal either way./' \
+	-e '/# Ask for key type/,/^        done$/d' \
+	-e 's/All packages, themes, and settings are ready to use\./After the restart, its screen shows the address to open./' \
+	-e 's/Welcome to Up Linux!/Welcome to Up Server!/' \
+	-e 's/boot into Up Linux/start Up Server/' configs/scripts/input-watcher.sh
+# A question about keys that nothing reads would only confuse, so this stops when Up's words have changed.
+for words in 'Your own server' '^8\. Server Packages$' '^11\. Welcome to Up Server$'; do
+	grep -q "$words" install.sh || { echo "Up's install.sh changed: no $words" >&2; exit 1; }
+done
+bash -n configs/scripts/input-watcher.sh
+if grep -q 'SSH key type\|ssh_passphrase' configs/scripts/input-watcher.sh || ! grep -q 'with SSH, too?' configs/scripts/input-watcher.sh; then
+	echo "Up's SSH question changed" >&2
+	exit 1
+fi

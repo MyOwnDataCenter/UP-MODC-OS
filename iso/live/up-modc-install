@@ -1,13 +1,20 @@
 #!/bin/bash
 # Opens Up's guided installer when the ISO starts. MODC is added by the installer's last step.
-#   up-modc-install                     the guided installer
-#   up-modc-install --answers FILE ...  no questions; passed on to Up's install-unattended.sh. ERASES A DISK.
+#   up-modc-install [--desktop | --server]                     the guided installer
+#   up-modc-install [--desktop | --server] --answers FILE ...  no questions; passed on to Up's install-unattended.sh.
+#                                                              ERASES A DISK.
 set -euo pipefail
 
 SRC=/usr/local/share/up-modc/up
 # shellcheck disable=SC1091
 . /usr/local/share/up-modc/versions
 [ -d /run/archiso ] || { echo "This only runs from the installer USB or ISO." >&2; exit 1; }
+
+edition=""
+case "${1:-}" in
+	--desktop | --server) edition=${1#--}; shift ;;
+esac
+[ -n "$edition" ] || [ $# -eq 0 ] || edition=desktop
 
 online() { ip route show default 2>/dev/null | grep -q .; }
 
@@ -26,6 +33,23 @@ if ! online; then
 EOF
 	while ! online; do sleep 2; done
 fi
+
+while [ -z "$edition" ]; do
+	cat <<'EOF'
+
+  What should this computer be?
+
+    1  Desktop   Up with its full desktop, apps and themes, and your server in its own window.
+    2  Server    No desktop, so more memory and disk for your apps. Its screen shows a terminal
+                 and the address. You use it from your phone or another computer.
+
+EOF
+	read -r -p "  Type 1 or 2, or press Enter for Desktop: " choice || exit 1
+	case "$choice" in
+		"" | 1) edition=desktop ;;
+		2) edition=server ;;
+	esac
+done
 
 # The live system sets up pacman's keys after its clock has synced, which can take forever, and a
 # second gpg-agent blocks pacman-key. Up's own ISO clears both the same way (iso-live.sh).
@@ -51,6 +75,8 @@ echo "  Preparing the package keys..."
 if [ ! -e /root/up ]; then ln -s "$SRC" /root/up; fi
 export UP_ROOT=/root/up
 cd /root/up
+# Up's own setup always brings the desktop. A server gets a setup of its own, and words that fit it.
+up-modc/server/prepare-installer /root/up "$edition"
 pkill -f /usr/local/bin/hand-over-password 2>/dev/null || true
 rm -rf /tmp/up-state
 /usr/local/bin/hand-over-password </dev/null >/dev/null 2>&1 &

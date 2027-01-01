@@ -2759,6 +2759,9 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 		else await writeFile(path, overlay, {mode: 0o600})
 		return plugged.map((d) => d.id)
 	}
+	// Linux keeps new files in memory for up to half a minute. A power cut in that time left podman's own files
+	// empty, and then an app that had just been installed or changed never started again.
+	const onDisk = () => (run === execP ? run('sync', ['-f', dataDir], {timeout: 120_000}).catch(() => {}) : null)
 	async function compose(app, ...args) {
 		const files = ['-f', join(appDir(app.id), 'compose.omarchy.yml')]
 		const extra = usbFile(app.id)
@@ -2766,7 +2769,9 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 		const oidcExtra = oidcFile(app.id)
 		if (await exists(oidcExtra)) files.push('-f', oidcExtra)
 		try {
-			return await run('docker-compose', ['-p', project(app.id), ...files, ...args], {env: composeEnv(app), cwd: appDir(app.id)})
+			const out = await run('docker-compose', ['-p', project(app.id), ...files, ...args], {env: composeEnv(app), cwd: appDir(app.id)})
+			if (args[0] === 'up') await onDisk()
+			return out
 		} catch (e) {
 			if (/Cannot connect to the Docker daemon|podman\.sock.*(refused|no such file)/i.test(String(e.message))) {
 				const h = await engineHealth({fresh: true})

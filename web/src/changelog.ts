@@ -2,6 +2,16 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1F',
+		date: '2027-01-01',
+		title: 'Desktop or server',
+		added: [
+			'The installer ISO asks what the computer should be: Desktop, with all of Up, or Server, without a desktop. A server’s own screen shows its address and your user name.',
+			'On a server without a desktop, nothing here offers to open one.',
+		],
+		fixed: ['An app starts again after a power cut, also when the power goes out right after installing it.'],
+	},
+	{
 		version: '1.0.1E',
 		date: '2026-12-31',
 		title: 'Linux apps from your phone',

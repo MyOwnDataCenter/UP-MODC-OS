@@ -28,3 +28,5 @@ Updated December 31, 2026.
 
 ## Next
 
+- A new public test release. Not until Chris says so.
+- Opening a downloaded `.pkg.tar.zst`, `.AppImage` or `.flatpakref` from the web app.

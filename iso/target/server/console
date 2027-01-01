@@ -1,0 +1,66 @@
+#!/bin/bash
+# What an Up Server shows on its own screen, above the sign-in: how far the setup is, and then the address
+# and the name to sign in with. Never the password. up-server-console.service keeps it running.
+set -u
+var=${UP_SERVER_VAR:-/var/lib/up-modc}
+issue=${UP_SERVER_ISSUE:-/etc/issue}
+b=$'\033[1m' n=$'\033[0m' blue=$'\033[1;34m'
+
+address() {
+	local addr
+	addr=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)
+	# A network without a way out still has an address.
+	[ -n "$addr" ] || addr=$(ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(podman|docker|br-|veth|virbr|incusbr|tailscale)/ {split($4, a, "/"); print a[1]; exit}')
+	printf '%s' "$addr"
+}
+
+text() {
+	local state user home port addr name
+	state=$(cat "$var/state" 2>/dev/null)
+	user=$(cat "$var/user" 2>/dev/null)
+	addr=$(address)
+	name=$(cat /etc/hostname 2>/dev/null)
+	home=$(getent passwd "$user" | cut -d: -f6)
+	port=$(sed -n 's/.*server\/cli\.mjs --port \([0-9]*\).*/\1/p' "$home/.config/systemd/user/omarchy-server-web.service" 2>/dev/null | head -1)
+	port=${port:-7780}
+	printf '\n  %sUp Server%s  %s\n\n' "$blue" "$n" "$name"
+	if [ -z "$addr" ]; then
+		printf '  %sNo network yet.%s Plug in a network cable.\n  For Wi-Fi, sign in below and type: nmtui\n\n' "$b" "$n"
+	fi
+	case "$state" in
+		ready)
+			if [ -n "$addr" ]; then
+				printf '  My Own Data Center is ready. On your phone or computer, open:\n\n      %shttp://%s:%s%s\n\n' "$b" "$addr" "$port" "$n"
+			fi
+			printf '  User name:  %s%s%s\n  Password:   the one you chose when you installed\n\n' "$b" "$user" "$n"
+			printf '  The same name and password work here, for the terminal.\n\n'
+			;;
+		failed)
+			printf '  %sMy Own Data Center is not set up yet.%s It tries again every minute.\n' "$b" "$n"
+			printf '  To see why, sign in below as %s and type:\n\n      /usr/local/lib/up-modc/first-start --terminal\n\n' "$user"
+			;;
+		*)
+			printf '  %sSetting up My Own Data Center...%s\n  This takes a few minutes. The address appears here when it is ready.\n\n' "$b" "$n"
+			;;
+	esac
+}
+
+show() {
+	local now
+	now=$(text; printf x)
+	now=${now%x}
+	printf '%s' "$now" >"$issue.new" && chmod 644 "$issue.new" && mv -f "$issue.new" "$issue"
+	# A sign-in that someone is typing stays as it is. agetty shows the new text the next time.
+	agetty --reload 2>/dev/null || true
+}
+
+if [ "${1:-}" = --once ]; then text; exit; fi
+last=""
+while :; do
+	now=$(text)
+	if [ "$now" != "$last" ]; then
+		show
+		last=$now
+	fi
+	sleep 3
+done

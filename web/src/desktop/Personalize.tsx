@@ -9,7 +9,7 @@ import {omarchySyncOf, withOmarchySync} from '../omarchyAppTheme'
 import {applyPrefsUpdate, prefsAfterPhotoUpload} from '../photoPrefs'
 import {Appearance} from '../screens/More'
 import {BrowserIconSection} from '../branding'
-import {Row, Segmented, Sheet, SheetHeader, SolidColors, Switch, customBackgroundUrl, haptic, preparePhoto, setLayoutPref, useLayout, useOmarchyThemes, useToast, wallpaperUrl, type Prefs} from '../ui'
+import {Row, Segmented, Sheet, SheetHeader, SolidColors, Switch, customBackgroundUrl, haptic, preparePhoto, setLayoutPref, useHasDesktop, useLayout, useOmarchyThemes, useToast, wallpaperUrl, type Prefs} from '../ui'
 import {takeAppearanceFocus} from './settingsPage'
 import {solidOf, SYSTEM_DOCK, useDeskConfig, withTerminals, type DeskConfig, type DeskShell, type DockHover, type DockPos, DOCK_ICON_MAX, DOCK_ICON_MIN} from './config'
 import {DesktopStyleCards, ScreenLayoutCards} from '../LayoutPicker'
@@ -434,10 +434,11 @@ function DockSettings({cfg, setCfg}: P) {
 function DesktopSettings({cfg, setCfg}: P) {
 	const desk = useDesktop()
 	const {info, appList, machineList, owner} = useItems()
+	const hasDesktop = useHasDesktop()
 	const onDesk = new Set(cfg.icons.map((i) => i.key))
 	const running = [
 		...appList.filter((a) => a.state === 'ready' || a.state === 'running').map((a) => `app:${a.id}`),
-		...(owner ? [DESKTOP_KEY] : []),
+		...(owner && hasDesktop ? [DESKTOP_KEY] : []),
 		...machineList.filter((m) => m.state === 'running').map((m) => `machine:${m.id}`),
 	].filter((k) => !onDesk.has(k))
 	return (

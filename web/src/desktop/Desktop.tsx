@@ -30,7 +30,7 @@ import {backgroundFitClass, nextWallLayers, settledWallLayers, wallLayerBackgrou
 import {appOmarchyBackground} from '../omarchyAppTheme'
 import {useHolidayActive} from '../holiday'
 import {Snow} from '../Snow'
-import {AppIcon, AssistantIcon, InWindow, PortalRoot, StatChip, StoreIcon, TerminalIcon, TerminalsIcon, VersionTag, customBackgroundUrl, omarchyBackgroundUrl, setLayoutPref, useConfirm, useOmarchyThemes, useToast, wallpaperUrl, type Prefs} from '../ui'
+import {AppIcon, AssistantIcon, InWindow, PortalRoot, StatChip, StoreIcon, TerminalIcon, TerminalsIcon, VersionTag, customBackgroundUrl, omarchyBackgroundUrl, setLayoutPref, useConfirm, useHasDesktop, useOmarchyThemes, useToast, wallpaperUrl, type Prefs} from '../ui'
 import {resetDeskConfig, solidOf, useDeskConfig, withTerminals, type DeskConfig, type DeskIcon} from './config'
 import {placeableKeys} from './places'
 import {OPEN_TOAST_PLACE, OPEN_TRANSFER, toastDeskKind} from '../toasts/open'
@@ -248,6 +248,7 @@ export function useItems() {
 	const machines = useMachines()
 	const user = useUser()
 	const owner = isOwner(user.data)
+	const hasDesktop = useHasDesktop()
 	const canRail = owner && supportsWebCodecs()
 	const hyprStatus = useQuery({
 		queryKey: ['hyprland.status'],
@@ -311,7 +312,7 @@ export function useItems() {
 					status: rw ? 'running' : undefined,
 				}
 			}
-			if (key === DESKTOP_KEY) return {key, label: 'Desktop', icon: (s) => <MachineIcon m={SERVER_DESKTOP} size={s} />, status: 'running', missing: !owner}
+			if (key === DESKTOP_KEY) return {key, label: 'Desktop', icon: (s) => <MachineIcon m={SERVER_DESKTOP} size={s} />, status: 'running', missing: !owner || !hasDesktop}
 			if (key.startsWith('machine:')) {
 				const m = machineList.find((x) => x.id === key.slice(8))
 				return {
