@@ -17,6 +17,9 @@ DESKTOP_UNIT=omarchy-server-desktop.service
 UP_LINUX=0
 [ -f "${UP_ROOT:-/usr/local/share/up}/bin/up-update" ] && ! command -v omarchy >/dev/null 2>&1 && UP_LINUX=1
 [ "$UP_LINUX" = 1 ] && DESKTOP_UNIT=omarchy-server-desktop-now.service
+# Up Server has no desktop to share.
+UP_SERVER=0
+[ "$UP_LINUX" = 0 ] && [ "$(cat "${MODC_EDITION_FILE:-/etc/modc/edition}" 2>/dev/null)" = server ] && UP_SERVER=1
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 PORT=$(sed -n 's/.*server\/cli\.mjs --port \([0-9]*\).*/\1/p' "$UNIT_DIR/omarchy-server-web.service" 2>/dev/null | head -1)
 PORT=${PORT:-7780}
@@ -317,7 +320,8 @@ fi
 case "$cmd" in
 	status)
 		no_extra_args status "$@"
-		for u in "${UNITS[@]}" "$DESKTOP_UNIT"; do printf '%-34s %s\n' "$u" "$(systemctl --user is-active "$u" 2>/dev/null)"; done
+		[ "$UP_SERVER" = 1 ] || UNITS+=("$DESKTOP_UNIT")
+		for u in "${UNITS[@]}"; do printf '%-34s %s\n' "$u" "$(systemctl --user is-active "$u" 2>/dev/null)"; done
 		running && print_open_line
 		;;
 	app)
@@ -325,6 +329,7 @@ case "$cmd" in
 		exec /usr/bin/python3 "$(dirname "$(readlink -f "$0")")/modc-app"
 		;;
 	get | mode)
+		[ "$UP_SERVER" = 0 ] || { echo "modc $cmd needs a desktop, and this is Up Server. Install packages with: sudo pacman -S NAME"; exit 1; }
 		[ "$UP_LINUX" = 1 ] || { echo "modc $cmd is for Up Linux."; exit 1; }
 		exec /usr/bin/python3 "$(dirname "$(readlink -f "$0")")/modc-$cmd" "$@"
 		;;

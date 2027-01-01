@@ -9,7 +9,7 @@ on:
       only:
         description: What to try
         type: choice
-        options: [everything, one-line install on Up]
+        options: [everything, one-line install on Up, server]
         default: everything
   push:
     branches: [main]
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the scripts
         run: |
-          for f in iso/build.sh iso/live/up-modc-install iso/live/hand-over-password iso/target/900-modc.sh iso/target/first-start iso/target/welcome; do
+          for f in iso/build.sh iso/live/up-modc-install iso/live/hand-over-password iso/target/900-modc.sh iso/target/first-start iso/target/welcome iso/target/server/{setup.sh,prepare-installer,console,up-update}; do
             bash -n "$f"
           done
       - name: Build
@@ -48,10 +48,35 @@ jobs:
           retention-days: 30
           compression-level: 0
 
+  try-server:
+    name: Install it as a server, without a desktop
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.run) && inputs.only != 'one-line install on Up' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: up-modc-server-iso
+          path: release
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Get a virtual machine
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf xorriso imagemagick python3-pexpect
+          sudo chmod 666 /dev/kvm
+      - name: Install, start and use it
+        run: python3 -u iso/test/vm-test.py release/up-modc-server.iso "$RUNNER_TEMP/vm" --server
+      - name: Show the result
+        if: always()
+        run: cat "$RUNNER_TEMP/vm/report.md" >>"$GITHUB_STEP_SUMMARY" || true
+
   try:
     name: Install it in a virtual machine
     needs: build
-    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.run) }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.run) && inputs.only != 'server' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:

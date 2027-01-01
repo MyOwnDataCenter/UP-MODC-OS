@@ -13,7 +13,7 @@ import {MachineScreen} from '../desktop/MachineScreen'
 import {joinedComputerScreen, openMachineTerminal, openRemoteDesktop} from '../desktop/openScreen'
 import {agentMay, useSwarmAction, type Agent} from '../swarm/Swarm'
 import {FilterBar} from '../FilterBar'
-import {Sheet, StatusPill, haptic, useConfirm} from '../ui'
+import {Sheet, StatusPill, haptic, useConfirm, useHasDesktop} from '../ui'
 import {MACHINES_FILTER_TIP, type TutorialId} from '../tutorials'
 import {PinButton} from './PinButton'
 import {LookIcon, lookKey, useLooks} from './looks'
@@ -340,6 +340,7 @@ function ServerRow({
 }) {
 	const {metrics, temp, sensors, uptime} = useServerGaugeMetrics()
 	const posture = useServerPosture()
+	const hasDesktop = useHasDesktop()
 	if (lines) return <LineButton name={member.name} icon="server" iconBg="linear-gradient(140deg,#2b2b2b,#0b0b0b)" look={{kind: 'server', id: SERVER_FLEET_ID}} reach={reachLabel('server', member.online)} selected={selected} onSelect={onManage} />
 	const seen = seenFact(member.online, uptime, null, Date.now())
 	return (
@@ -348,7 +349,7 @@ function ServerRow({
 				<LiveStats metrics={metrics} temp={temp} sensors={sensors} posture={posture.data ?? null} machineName={member.name} empty={noReadings} />
 				<ActionRow
 					kind="server"
-					access={managerAccess({kind: 'server', linkOnline: member.online, owner, serverTerminal, terminalGranted: false, desktopGranted: false, desktopOk: false, guestRunning: false})}
+					access={managerAccess({kind: 'server', linkOnline: member.online, owner, serverTerminal, terminalGranted: false, desktopGranted: false, desktopOk: false, guestRunning: false, serverDesktop: hasDesktop})}
 					powers={[]}
 					busy={false}
 					pending={false}

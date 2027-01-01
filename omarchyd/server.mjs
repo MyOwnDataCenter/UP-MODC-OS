@@ -67,7 +67,7 @@ import {createSampler} from './stats.mjs'
 import {createOsInfo} from './os-info.mjs'
 import {createPosture} from './posture.mjs'
 import {lockOmarchyDesktop} from './desktop-lock.mjs'
-import {detectUp, findXSession, lockUpDesktop, startUpShare} from './up-desktop.mjs'
+import {detectUp, findXSession, isHeadless, lockUpDesktop, startUpShare} from './up-desktop.mjs'
 import {createUpTheme} from './up-theme.mjs'
 import {offerPlugins} from './assistant/tools.mjs'
 import {createWifi} from './wifi.mjs'
@@ -363,6 +363,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 	}
 	const release = await system.osRelease()
 	const up = await detectUp(upOptions)
+	const headless = !up && (await isHeadless(process.env.NODE_TEST_CONTEXT ? {edition: null, ...upOptions} : upOptions))
 	offerPlugins(!up)
 	const osInfo = createOsInfo({release, up})
 	const linuxApps = createLinuxApps({up, ...linuxAppsOptions})
@@ -563,7 +564,7 @@ export async function startOmarchyd({port = 2021, host = '127.0.0.1', dataDir, t
 		'system.getHostname': {kind: 'query', run: () => settings.hostname},
 		'system.getIpAddresses': {kind: 'query', run: () => system.ipAddresses()},
 		'system.device': {kind: 'query', run: async () => ({device: await system.deviceName(), os: release.pretty})},
-		'system.desktop': {kind: 'query', run: () => (up ? {id: 'up', name: 'Up Linux', version: up.version} : {id: 'omarchy', name: 'Omarchy', version: null})},
+		'system.desktop': {kind: 'query', run: () => (headless ? {id: 'server', name: 'Up Server', version: null} : up ? {id: 'up', name: 'Up Linux', version: up.version} : {id: 'omarchy', name: 'Omarchy', version: null})},
 		'system.osInfo': {kind: 'query', run: () => osInfo.get()},
 		'system.posture': {kind: 'query', run: (_input, {auth}) => (ownerOnly(auth, 'see this server’s security readings'), posture.get())},
 		'system.updateReady': {kind: 'query', run: (_input, {auth}) => (ownerOnly(auth, 'see whether this server is ready to update'), updateReady())},
@@ -1725,6 +1726,7 @@ WantedBy=graphical-session.target
 	}
 	async function desktopShare() {
 		if (machineOptions.run) return true
+		if (headless) throw new RpcError('PRECONDITION_FAILED', 'This is Up Server, which has no desktop. Its terminal is under Machines.')
 		if (await desktopUp()) return true
 		if (up) return upDesktopShare()
 		if (!(await readFile('/usr/bin/wayvnc').then(() => true, () => false)))

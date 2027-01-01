@@ -142,7 +142,9 @@ if [ "$LIST_PACKAGES" != 1 ] && [ "$FROM_APP" != 1 ] && no_new_privileges; then 
 # Up Linux: Arch with X11, i3 and LightDM. Its screen is shared with x11vnc; Omarchy's with wayvnc.
 UP_UPDATE="${UP_ROOT:-/usr/local/share/up}/bin/up-update"
 on_up() { [ -f "$UP_UPDATE" ] && ! command -v omarchy >/dev/null 2>&1; }
-if on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1 flatpak xdg-desktop-portal-gtk mesa-utils"; else screen_pkg=wayvnc; app_pkgs=""; fi
+# Up Server: no desktop at all, so nothing of one is installed or started.
+on_server() { [ "$(cat "${MODC_EDITION_FILE:-/etc/modc/edition}" 2>/dev/null)" = server ] && ! on_up; }
+if on_server; then screen_pkg=""; app_pkgs=""; elif on_up; then screen_pkg=x11vnc; app_pkgs="python-gobject webkit2gtk-4.1 flatpak xdg-desktop-portal-gtk mesa-utils"; else screen_pkg=wayvnc; app_pkgs=""; fi
 
 # Up's own updater, so its snapshot and migrations run. With -y it restarts the computer by itself
 # after a kernel update, which would cut this installer off, so the restart is asked for at the end
@@ -382,7 +384,7 @@ systemctl --user enable --now podman.socket >/dev/null
 systemctl --user enable podman-restart.service >/dev/null 2>&1 || true
 # Up doesn't wait for the network at startup, and an app started before there is one can't reach
 # the internet until it restarts. Give the network a minute; without one, apps start anyway.
-if on_up; then
+if on_up || on_server; then
 	mkdir -p "$UNITS/podman-restart.service.d"
 	cat >"$UNITS/podman-restart.service.d/modc-network.conf" <<'EOF'
 [Service]
@@ -436,7 +438,7 @@ ln -sf "$APP/bin/modc" "$HOME/.local/bin/modc"
 ln -sf "$APP/bin/omarchy-server" "$HOME/.local/bin/omarchy-server"
 ln -sf "$APP/bin/machines-add-lxc" "$HOME/.local/bin/machines-add-lxc"
 # Up's shell doesn't look in ~/.local/bin.
-if on_up && [ ! -e /usr/local/bin/modc ]; then sudo ln -s "$HOME/.local/bin/modc" /usr/local/bin/modc; fi
+if { on_up || on_server; } && [ ! -e /usr/local/bin/modc ]; then sudo ln -s "$HOME/.local/bin/modc" /usr/local/bin/modc; fi
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 for size in 192 512; do
 	icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/${size}x${size}/apps"
@@ -542,7 +544,7 @@ offer_top_bar_widget() {
 		touch "$BASE/.widget-offered"
 	fi
 }
-if ! on_up && [ ! -e "$BASE/.widget-offered" ]; then
+if ! on_up && ! on_server && [ ! -e "$BASE/.widget-offered" ]; then
 	offer_top_bar_widget
 fi
 
@@ -619,7 +621,7 @@ EOF
 
 # On Up the server starts screen sharing itself, when someone opens the desktop.
 DESKTOP_UNITS=()
-if on_up; then
+if on_up || on_server; then
 	systemctl --user disable omarchy-server-desktop.service >/dev/null 2>&1 || true
 	rm -f "$UNITS/omarchy-server-desktop.service"
 else

@@ -31,6 +31,17 @@ in. `iso/build.sh` builds it on Arch. GitHub builds it, then `iso/test/vm-test.p
 machine and uses it: the first start, signing in, remote desktop, two apps from the App Store, a restart, and
 signing in to the desktop from the browser.
 
+### Desktop or server
+
+The installer first asks what the computer should be:
+
+- **Desktop:** all of Up Linux, with My Own Data Center in its own window.
+- **Server:** no desktop at all, so more memory and disk are left for your apps. After the restart it sets up My Own Data
+  Center by itself, and then its screen shows the address to open and your user name, with a terminal sign-in below.
+  It can also take SSH sign-ins from your home network. A laptop keeps running with its lid closed. `up-update` updates it.
+
+An encrypted disk needs its password typed at the computer at every start, also on a server.
+
 ## Install on a computer that already has Up Linux
 
 In a terminal, as your normal user (not with sudo). A terminal opened through MODC's connector works too:

@@ -15,6 +15,11 @@ export async function detectUp({root = UP_ROOT, omarchy = '/usr/share/omarchy'} 
 	return {root, version: version || null}
 }
 
+// Up Server has no desktop at all. Its installer leaves this note; install.sh and modc read it too.
+export async function isHeadless({edition = '/etc/modc/edition'} = {}) {
+	return !!edition && (await readFile(edition, 'utf8').catch(() => '')).trim() === 'server'
+}
+
 // This server runs while nobody is signed in, so its own environment has no DISPLAY. The running
 // window manager's does, and only its own user (and root) can read it.
 async function ownProcesses(name, {proc = '/proc', uid = process.getuid?.()} = {}) {

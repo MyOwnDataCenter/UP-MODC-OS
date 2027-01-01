@@ -1,0 +1,11 @@
+[Unit]
+Description=Up Server: the address on this computer's own screen
+Before=getty@tty1.service
+
+[Service]
+ExecStart=/usr/local/lib/up-server-console
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -8,7 +8,7 @@ import {PinButton} from './PinButton'
 import {useServerGaugeMetrics, useSystemHistory} from './serverGauges'
 import {themeAction} from '../theme/themeAction'
 import {ThemePicker} from '../theme/ThemePicker'
-import {Row, haptic, useConfirm, useToast} from '../ui'
+import {Row, haptic, useConfirm, useHasDesktop, useToast} from '../ui'
 import {openStore} from './openStore'
 import {MachineApps} from './MachineApps'
 import {SERVER_FLEET_ID} from './list'
@@ -68,6 +68,7 @@ export function ServerSheet({
 	layout?: 'page' | 'nav'
 }) {
 	const node = useNode()
+	const hasDesktop = useHasDesktop()
 	const gauges = useServerGaugeMetrics()
 	const posture = useServerPosture()
 	const net = useSystemNet()
@@ -215,7 +216,7 @@ export function ServerSheet({
 			onSection={setPicked}
 			onPower={onPower}
 			terminal={{enabled: !!onTerminal, onOpen: () => onTerminal?.()}}
-			desktop={owner ? {enabled: true, onOpen: onDesktop} : undefined}
+			desktop={owner && hasDesktop ? {enabled: true, onOpen: onDesktop} : undefined}
 			pin={<PinButton pin={{kind: 'machine', id: SERVER_FLEET_ID, computer: ''}} name={name} />}
 			stats={
 				<>

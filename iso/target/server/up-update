@@ -1,0 +1,17 @@
+#!/bin/bash
+# Updates Up Server: every package, from Arch's own repositories. MODC updates itself from its web page.
+#   up-update [-y]
+set -euo pipefail
+yes=()
+case "${1:-}" in
+	-y | --yes) yes=(--noconfirm) ;;
+	"") ;;
+	*) echo "Usage: up-update [-y]"; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+pacman -Syu "${yes[@]}"
+# Keep three versions of each package, so one can go back.
+paccache -rk3 >/dev/null 2>&1 || true
+if [ ! -d "/usr/lib/modules/$(uname -r)" ]; then
+	printf '\nLinux itself was updated. Restart when it suits you: reboot\n'
+fi

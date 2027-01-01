@@ -187,7 +187,7 @@ export function Store({onOpenInstalled, onBack, onTerminal, bound = null}: {onOp
 			)}
 			<SearchField value={q} onChange={setQ} placeholder={active === LINUX ? 'Search Linux apps, or paste a link' : oneStore ? `Search ${oneStore.name}` : 'Search apps'} />
 			<CategoryChips label="Categories">
-				{['all', ...(linux ? [LINUX] : []), ...(oneStore || serverDesktop?.id === 'up' ? [] : [PLUGINS]), ...categories].map((c) => (
+				{['all', ...(linux ? [LINUX] : []), ...(oneStore || serverDesktop?.id === 'up' || serverDesktop?.id === 'server' ? [] : [PLUGINS]), ...categories].map((c) => (
 					<button
 						key={c}
 						role="tab"

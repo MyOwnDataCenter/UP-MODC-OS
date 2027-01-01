@@ -4,6 +4,7 @@
     vm-test.py up-modc-server.iso WORKDIR             the ISO, all of it
     vm-test.py up-modc-server.iso WORKDIR --existing  only Up from the ISO, then the one-line MODC install,
                                                       typed in a terminal like the one MODC's connector opens
+    vm-test.py up-modc-server.iso WORKDIR --server    the guided installer's "Server" choice: no desktop
 
 Needs KVM, qemu-system-x86_64, OVMF, xorriso and ssh. Nothing on this computer is changed.
 Leaves WORKDIR/report.md, screenshots (*.png) and logs.
@@ -13,6 +14,7 @@ import http.cookiejar
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -180,10 +182,66 @@ def keys(vm, text):
         time.sleep(0.5)
 
 
-def guided(uefi, encrypted=False):
+def over_ssh(name, cmd, timeout=120):
+    """A command over SSH with the password, as someone at another computer signs in."""
+    import pexpect
+    p = pexpect.spawn("ssh", ["-p", str(SSH), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "PubkeyAuthentication=no",
+                              "-o", "NumberOfPasswordPrompts=1", "-o", "ConnectTimeout=8", f"{name}@127.0.0.1", cmd], encoding="utf-8", codec_errors="replace", timeout=timeout)
+    out = ""
+    if p.expect([r"assword: ?", pexpect.EOF, pexpect.TIMEOUT]) == 0:
+        p.sendline(PASSWORD)
+        p.expect([pexpect.EOF, pexpect.TIMEOUT])
+        out = p.before
+    p.close()
+    return out.replace("\r", "").strip(), p.exitstatus
+
+
+def as_casey(cmd, timeout=120, root=False):
+    return over_ssh(USER, f"printf '%s\\n' '{PASSWORD}' | sudo -S -p '' sh -c {shlex.quote(cmd)}" if root else cmd, timeout)
+
+
+def server_checks(vm, name, web, kind):
+    """Up Server: no desktop, and the address on its own screen."""
+    desk = web.get("system.desktop") or {}
+    check(f"It knows it has no desktop, on {kind}", desk.get("id") == "server", desk)
+    s, b = web.do("system.desktopShare")
+    check("It says so when a desktop is asked for", s == 412 and "no desktop" in str(b), f"{s} {b}")
+    who, code = as_casey("id -un")
+    check("SSH works with the name and password", code == 0 and who.endswith(USER), who[-200:])
+    root, code = over_ssh("root", "id")
+    check("SSH refuses root", code != 0, root[-200:])
+    issue = as_casey("cat /etc/issue")[0]
+    check("Its screen shows the address and the user name", re.search(r"http://\d+\.\d+\.\d+\.\d+:7780", issue) and USER in issue, issue)
+    check("And not the password", PASSWORD not in issue and "the one you chose" in issue)
+    here = as_casey("pacman -Qq | grep -xE 'xorg-server|xlibre-xserver|i3-wm|lightdm|firefox|polybar|alacritty|picom|upquick|gtk3|gtk4|wayvnc|x11vnc'; systemctl get-default")[0]
+    check("Nothing of a desktop is installed", here == "multi-user.target", here)
+    check("The temporary sudo rule is gone", as_casey("ls /etc/sudoers.d", root=True)[0].count("zz-up-modc-setup") == 0)
+    where = as_casey(f"grep -rlaF '{PASSWORD}' /var/log /root /etc /var/lib/up-modc 2>/dev/null | grep -v journal; true", root=True)[0]
+    check("The password is not in the install logs", where == "", where)
+    failed = as_casey("systemctl --failed --plain --no-legend; systemctl --user --failed --plain --no-legend")[0]
+    check("No service failed", failed == "", failed)
+    print(as_casey("free -m; df -h / /boot; pacman -Q | wc -l; ufw status", root=True)[0])
+    print(as_casey("sudo -k; modc; modc get x; ls /usr/local/bin")[0])
+    s, b = web.do("apps.install", {"appId": "uptime-kuma"}, 900)
+    row = {}
+
+    def running():
+        rows = web.get("apps.list")
+        row.update(next((a for a in rows if a["id"] == "uptime-kuma"), {}) if isinstance(rows, list) else {})
+        return row.get("state") == "running" or row.get("error")
+    until(running, 900, 5)
+    check("An app from the App Store installs and runs on it", row.get("state") == "running", row or b)
+    out, code = as_casey("up-update -y", 1500, root=True)
+    check("up-update works", code == 0, out[-300:])
+    vm.shot(f"{name}-screen")
+    vm.monitor("system_reset")
+    time.sleep(20)
+
+
+def guided(uefi, encrypted=False, server=False):
     """The whole way a person goes: start from the ISO, answer Up's questions, restart, use it."""
-    name = "guided-encrypted" if encrypted else "guided-uefi" if uefi else "guided-bios"
-    kind = "an encrypted disk" if encrypted else "a new computer (UEFI)" if uefi else "an older computer (BIOS)"
+    name = f"{'server' if server else 'guided'}-{'uefi' if uefi else 'bios'}{'-encrypted' if encrypted else ''}"
+    kind = f"{'a new computer (UEFI)' if uefi else 'an older computer (BIOS)'}{' with an encrypted disk' if encrypted else ''}{', as a server' if server else ''}"
     step(f"The guided installer on {kind}")
     shutil.copy(VARS, WORK / "vars.fd")
     disk = WORK / f"{name}.qcow2"
@@ -193,10 +251,13 @@ def guided(uefi, encrypted=False):
     try:
         vm.pump(12)
         vm.shot(f"{name}-menu")
-        vm.pump(75)
+        vm.pump(55)
+        vm.shot(f"{name}-edition")
+        keys(vm, "2\n" if server else "\n")
+        vm.pump(50)
         vm.shot(f"{name}-first-question")
         # drive, boot mode, layout, yes, encryption, computer name, region, city, name, full name, keyboard, language, passwords twice, SSH key
-        for answer in ["", "", "1", "yes", *(["yes", DISK_PASSWORD, DISK_PASSWORD] if encrypted else ["no"]), "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "no"]:
+        for answer in ["", "", "1", "yes", *(["yes", DISK_PASSWORD, DISK_PASSWORD] if encrypted else ["no"]), "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "yes" if server else "no"]:
             keys(vm, answer + "\n")
             vm.pump(3)
         vm.shot(f"{name}-answered")
@@ -215,6 +276,14 @@ def guided(uefi, encrypted=False):
         check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the last answer")
         s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
         check(f"Signing in with the name and password typed there, on {kind}", s == 200, "" if s == 200 else b)
+        if server and s == 200:
+            server_checks(vm, name, web, kind)
+            t = time.time()
+            check(f"After a restart it is back by itself, on {kind}", until(there, 600, 5), f"{time.time() - t:.0f}s")
+            web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
+            check("And so is its app", until(lambda: any(a["id"] == "uptime-kuma" and a["state"] == "running" for a in (lambda r: r if isinstance(r, list) else [])(web.get("apps.list"))), 180, 5))
+            vm.pump(5)
+            vm.shot(f"{name}-after-restart")
     finally:
         vm.off()
         disk.unlink(missing_ok=True)
@@ -574,6 +643,10 @@ try:
     if EXISTING:
         if install():
             existing()
+        raise SystemExit
+    if "--server" in sys.argv[3:]:
+        guided(uefi=True, server=True)
+        guided(uefi=False, encrypted=True, server=True)
         raise SystemExit
     if install():
         use()
