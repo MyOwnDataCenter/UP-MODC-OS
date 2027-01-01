@@ -11,8 +11,7 @@ git clone -q "$ARCHISO_REPO" /opt/archiso
 git -C /opt/archiso reset -q --hard "$ARCHISO_COMMIT"
 
 # Joe publishes x86_64 packages only. These are his recipes, built for ARM.
-git clone -q --depth 1 https://github.com/calledtoconstruct/up-pkgs.git /tmp/up-pkgs
-sed -i "s/^arch=('x86_64')/arch=('x86_64' 'aarch64')/" /tmp/up-pkgs/pkgbuilds/*/PKGBUILD
+git clone -q --depth 1 --branch feat/aarch64-packages https://github.com/calledtoconstruct/up-pkgs.git /tmp/up-pkgs
 id builder >/dev/null 2>&1 || useradd -m builder
 echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
 chown -R builder /tmp/up-pkgs

@@ -41,7 +41,9 @@ grep -q 'migrations/\*\.sh' "$tree/setup.sh" || { echo "Up's setup.sh no longer 
 
 if [ "$arch" = aarch64 ]; then
 	# Until Up itself has these. 900-modc.sh puts Joe's own files back when the install is done.
-	git -C "$tree" -c user.name=MODC -c user.email=modc@localhost am --quiet "$here/arm/up.patch"
+	if [ ! -f "$tree/configs/pacman/up-arm-kernel" ]; then
+		git -C "$tree" -c user.name=MODC -c user.email=modc@localhost am --quiet "$here/arm/up.patch"
+	fi
 	sed -i 's|^Server = https://github.com/calledtoconstruct/up-pkgs/releases/.*|Server = file:///var/lib/up-modc-pkgs|; s|^SigLevel = Required$|SigLevel = Optional TrustAll|' "$tree/configs/scripts/up-pkgs.sh"
 	# pacman downloads as a user of its own, which cannot look inside /root.
 	sed -i 's|^\tcat >>"\$conf" <<.EOF.$|\tif [ -d /root/up/up-modc/pkgs ]; then install -Dm644 -t /var/lib/up-modc-pkgs /root/up/up-modc/pkgs/*; fi\n&|' "$tree/configs/scripts/up-pkgs.sh"
