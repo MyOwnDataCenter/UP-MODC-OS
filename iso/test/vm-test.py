@@ -281,7 +281,7 @@ def guided(uefi, encrypted=False, server=False):
             t = time.time()
             check(f"After a restart it is back by itself, on {kind}", until(there, 600, 5), f"{time.time() - t:.0f}s")
             web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
-rows = []
+            rows = []
 
             def app_back():
                 rows[:] = [web.get("apps.list")]
@@ -622,7 +622,7 @@ def existing():
         check("It leaves the terminal that blocks sudo", "continues in one that can" in said)
         check("The one-line install finishes", code == 0 and "My Own Data Center is running" in said, f"exit {code}")
         check("The cache folder still belongs to the owner", ssh(f"stat -c %U /home/{USER}/.cache") == USER)
-        check("Up's updater went through", "Up's updater stopped before its end" not in said)
+        check("Up's updater went through", "Up's updater stopped before its end" not in said, said[max(0, said.find("Up's updater stopped before its end") - 2500):][:2600] if "Up's updater stopped before its end" in said else "")
         print("Up", ssh("cat /usr/local/share/up/version"))
         web = Web()
         check("The web server answers from the network", until(web.up, 60))
