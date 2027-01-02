@@ -419,6 +419,8 @@ def install():
                      f"printf '[Seat:*]\\nautologin-user={USER}\\nautologin-session=i3-up\\nuser-session=i3-up\\n' >/mnt/etc/lightdm/lightdm.conf.d/90-test.conf",
                      f"arch-chroot /mnt groupadd -f -r autologin; arch-chroot /mnt gpasswd -a {USER} autologin",
                      "rm -rf /mnt/usr/local/share/up/up-modc",
+                     # The ISO's system has what MODC needs. A computer that only has Up doesn't.
+                     *(["for p in podman docker-compose libvirt qemu-base edk2-ovmf passt samba npm nodejs x11vnc flatpak webkit2gtk-4.1 libisoburn ndctl; do arch-chroot /mnt pacman -Rns --noconfirm $p; done >/dev/null 2>&1; arch-chroot /mnt pacman -T nodejs podman libvirt"] if EXISTING else []),
                      "cp /mnt/var/log/up/install.log /tmp/i.log 2>/dev/null; grep -a 'MODC:' /tmp/i.log /var/log/up/install.log | tail -20",
                      "sync; umount -R /mnt; echo UNMOUNTED=$?"]:
             vm.send(line)
