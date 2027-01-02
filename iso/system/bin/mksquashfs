@@ -1,0 +1,8 @@
+#!/bin/bash
+# In front of the real mksquashfs while mkarchiso runs (build.sh): the live system's folder is ready, and the
+# systems to install join it. mkarchiso itself has no way to add files as they are, owners and all.
+set -euo pipefail
+if [ -d "${UP_MODC_SYSTEMS:-}" ] && [ -d "$1/usr/local/share/up-modc" ]; then
+	mv "$UP_MODC_SYSTEMS" "$1/usr/local/share/up-modc/systems"
+fi
+exec /usr/bin/mksquashfs "$@"

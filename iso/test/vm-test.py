@@ -56,7 +56,7 @@ def step(name):
 
 
 class VM:
-    def __init__(self, name, extra, uefi=True, serial_io=False):
+    def __init__(self, name, extra, uefi=True, offline=False):
         self.name, self.mon = name, WORK / f"{name}.mon"
         self.log = open(WORK / f"{name}.serial.log", "wb")
         self.buf = ""
@@ -66,7 +66,7 @@ class VM:
         else:
             machine = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-device", "virtio-vga"]
         args = [*machine, "-m", "8192", "-smp", str(os.cpu_count() or 4),
-                "-netdev", f"user,id=n,hostfwd=tcp:127.0.0.1:{SSH}-:22,hostfwd=tcp:127.0.0.1:{WEB}-:7780", "-device", "virtio-net-pci,netdev=n",
+                "-netdev", f"user,id=n,{'restrict=on,' if offline else ''}hostfwd=tcp:127.0.0.1:{SSH}-:22,hostfwd=tcp:127.0.0.1:{WEB}-:7780", "-device", "virtio-net-pci,netdev=n",
                 # The channel MODC and other hosts use to talk to a machine.
                 "-chardev", f"socket,id=ga,path={WORK / (name + '.agent')},server=on,wait=off", "-device", "virtio-serial-pci", "-device", "virtserialport,chardev=ga,name=org.qemu.guest_agent.0",
                 "-display", "none", "-serial", "stdio", "-monitor", f"unix:{self.mon},server,nowait"]
@@ -125,6 +125,13 @@ class VM:
             for i in range(0, len(text), 3000):
                 print(f"PICTURE {name} {text[i:i + 3000]}")
             print("::endgroup::", flush=True)
+
+    def installing(self):
+        """Whether the installer's bar, or the marked line of a question, is on the screen: an even block of color."""
+        picture = WORK / f"{self.name}.ppm"
+        self.monitor(f"screendump {picture}")
+        data = picture.read_bytes()
+        return data.count(b"\x00\xaa\xaa") + data.count(b"\x55\x55\x55") > 5000
 
     def off(self):
         try:
@@ -196,7 +203,7 @@ def keys(vm, text):
     names = {" ": "spc", "-": "minus", "/": "slash", ".": "dot", ";": "semicolon", "\n": "ret"}
     with socket.socket(socket.AF_UNIX) as s:
         s.connect(str(vm.mon))
-        for c in text:
+        for c in [text] if text in ("up", "down", "esc") else text:
             s.sendall(f"sendkey {'shift-' + c.lower() if c.isupper() else names.get(c, c)}\n".encode())
             time.sleep(0.12)
         time.sleep(0.5)
@@ -262,31 +269,51 @@ def server_checks(vm, name, web, kind):
     time.sleep(20)
 
 
-def guided(uefi, encrypted=False, server=False):
-    """The whole way a person goes: start from the ISO, answer Up's questions, restart, use it."""
-    name = f"{'server' if server else 'guided'}-{'uefi' if uefi else 'bios'}{'-encrypted' if encrypted else ''}"
-    kind = f"{'a new computer (UEFI)' if uefi else 'an older computer (BIOS)'}{' with an encrypted disk' if encrypted else ''}{', as a server' if server else ''}"
+def guided(uefi, encrypted=False, server=False, offline=False):
+    """The whole way a person goes: start from the ISO, answer a few questions, restart, use it."""
+    name = f"{'server' if server else 'guided'}-{'uefi' if uefi else 'bios'}{'-encrypted' if encrypted else ''}{'-offline' if offline else ''}"
+    kind = f"{'a new computer (UEFI)' if uefi else 'an older computer (BIOS)'}{' with an encrypted disk' if encrypted else ''}{' without internet' if offline else ''}{', as a server' if server else ''}"
     step(f"The guided installer on {kind}")
     shutil.copy(VARS, WORK / "vars.fd")
     disk = WORK / f"{name}.qcow2"
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(disk), "60G"], check=True)
     vm = VM(name, ["-drive", f"file={disk},if=none,id=d,cache=unsafe", "-device", "virtio-blk-pci,drive=d,bootindex=1",
-                   "-drive", f"file={ISO},if=none,id=c,media=cdrom,readonly=on", "-device", "ide-cd,drive=c,bootindex=2"], uefi=uefi)
+                   "-drive", f"file={ISO},if=none,id=c,media=cdrom,readonly=on", "-device", "ide-cd,drive=c,bootindex=2"], uefi=uefi, offline=offline)
     try:
-        vm.pump(12)
-        vm.shot(f"{name}-menu")
-        vm.pump(55)
-        vm.shot(f"{name}-edition")
-        keys(vm, "2\n" if server else "\n")
-        vm.pump(50)
+        started = time.time()
+        # The ISO's menu, then the first question by itself.
+        until(vm.installing, 180, 3)
+        vm.pump(3)
         vm.shot(f"{name}-first-question")
-        # drive, boot mode, layout, yes, encryption, computer name, region, city, name, full name, keyboard, language, passwords twice, SSH key
-        for answer in ["", "", "1", "yes", *(["yes", DISK_PASSWORD, DISK_PASSWORD] if encrypted else ["no"]), "modcbox", "2", "1", USER, "Casey Test", "", "", PASSWORD, PASSWORD, PASSWORD, PASSWORD, "yes" if server else "no"]:
-            keys(vm, answer + "\n")
-            vm.pump(3 * min(SLOW, 4))
-        vm.shot(f"{name}-answered")
-        # The installer reads this when it is done and asks what to do.
-        keys(vm, "reboot\n")
+        print(f"the first question after {time.time() - started:.0f}s", flush=True)
+
+        def answer(*typed):
+            for text in typed:
+                keys(vm, text)
+                vm.pump(0.4)
+            vm.pump(1)
+        answer(*(["down"] if server else []), "\n")
+        answer(USER, "\n")
+        answer(PASSWORD, "\n", PASSWORD, "\n")
+        answer("chica")
+        vm.shot(f"{name}-place")
+        answer("\n")
+        if encrypted:
+            answer("down", "\n")
+            answer("down", "down", "down", "\n")
+            answer(DISK_PASSWORD, "\n", DISK_PASSWORD, "\n")
+            answer("down", "down", "\n")
+        vm.shot(f"{name}-ready")
+        answer("\n")
+        t = time.time()
+        vm.pump(15)
+        vm.shot(f"{name}-installing")
+        done = until(lambda: not vm.installing(), 1200, 3)
+        took = time.time() - t
+        vm.shot(f"{name}-done")
+        if not check(f"The installer finishes on {kind}", done, f"{took:.0f}s"):
+            return
+        keys(vm, "\n")
         web, t = Web(), time.time()
 
         def there():
@@ -297,7 +324,7 @@ def guided(uefi, encrypted=False, server=False):
             return web.up()
         up = until(there, 900 if encrypted else 1500, 5)
         vm.shot(f"{name}-installed")
-        check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the last answer")
+        check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the restart")
         s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})
         check(f"Signing in with the name and password typed there, on {kind}", s == 200, "" if s == 200 else b)
         if server and s == 200:
@@ -365,8 +392,9 @@ def install():
         if EXISTING:
             vm.send("rm -rf /usr/local/share/up-modc/up/up-modc/{source,first-start,welcome,up-modc-setup.service} /usr/local/share/up-modc/up/migrations/900-modc.sh")
         vm.send(f"up-modc-install {'--server' if SERVER else '--desktop'} --answers /tmp/answers; echo INSTALLER_EXIT=$?")
+        t = time.time()
         got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 14400 if ARM else 5400)
-        if not check("Up installs from the ISO", got.endswith("OK")):
+        if not check("Up installs from the ISO", got.endswith("OK"), f"{time.time() - t:.0f}s"):
             vm.wait(["INSTALLER_EXIT=1"], 30)
             for line in ["clear; tail -40 /var/log/up/install.log", "sgdisk --version; pacman -Q gptfdisk popt; lsblk; dmesg | tail -15",
                          "sgdisk -n 1:0:+512M -t 1:EF00 /dev/vda; echo rc=$?", "sgdisk -p /dev/vda; mount | grep -c /mnt"]:
@@ -759,7 +787,7 @@ try:
     if ARM:
         raise SystemExit
     (WORK / "disk.qcow2").unlink(missing_ok=True)
-    guided(uefi=True)
+    guided(uefi=True, offline=True)
     guided(uefi=False)
     guided(uefi=True, encrypted=True)
 except SystemExit:
