@@ -72,3 +72,11 @@ print(json.dumps([b.borrowed(ip('9a:55:9a:55:9a:55'), refuse), b.borrowed(ip('44
 	assert.deepEqual(out.slice(0, 4), [true, true, false, false])
 	assert.ok(out[4].every((text) => !text.includes('192')))
 })
+
+test('it stays put while there is room, and steps aside for an item that grows', () => {
+	const out = python(`
+first = b.spot(60, 760, 180)
+own = (first, first + 180)
+print(json.dumps([own[1] < 760 - b.CLOSE, b.spot(60, 745, 180, own) == first, b.spot(60, 790, 180, own) == first, b.spot(60, own[1] + 2, 180, own) < first, b.spot(60, 900, 180, own) > first, b.spot(60, 200, 130)]))`)
+	assert.deepEqual(out, [true, true, true, true, true, 64])
+})
