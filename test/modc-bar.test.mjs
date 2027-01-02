@@ -59,3 +59,16 @@ test('modc widget on puts it in Up’s own overrides, and off takes it away', as
 		await rm(home, {recursive: true, force: true})
 	}
 })
+
+test('with the address of the computer it runs on, it says so instead of showing it', () => {
+	const out = python(`
+class R:
+    def __init__(self, s): self.stdout = s
+def ip(mac): return lambda args, **k: R(json.dumps([{'gateway': '192.168.1.1'}]) if 'route' in args else json.dumps([{'dst': '192.168.1.1', 'lladdr': mac}]))
+def refuse(*a): raise OSError()
+class C:
+    def close(self): pass
+print(json.dumps([b.borrowed(ip('9a:55:9a:55:9a:55'), refuse), b.borrowed(ip('44:d9:e7:00:00:01'), lambda *a: C()), b.borrowed(ip('44:d9:e7:00:00:01'), refuse), b.borrowed(lambda *a, **k: R(''), refuse), b.labels('running', '192.168.1.5', 7780, True)]))`)
+	assert.deepEqual(out.slice(0, 4), [true, true, false, false])
+	assert.ok(out[4].every((text) => !text.includes('192')))
+})
