@@ -86,7 +86,14 @@ def plain(text):
 
 def load_places(folder=ZONES):
     """Every (name, zone, remark) that can be found by typing. The remark is only searched in."""
-    out = [(name, zone, "") for zone, names in PLACES.items() for name in names.split("; ")]
+    out = []
+    for zone, names in PLACES.items():
+        names = names.split("; ")
+        city = zone.split("/")[-1].replace("_", " ")
+        # The zone's own city before the others of that country.
+        if ", " in names[0] and all(plain(city) not in plain(name) for name in names):
+            names.insert(0, f"{city}, {names[0].split(', ')[-1]}")
+        out += [(name, zone, "") for name in names]
     known = {(zone, plain(name.split(",")[0])) for name, zone, _ in out}
     try:
         with open(os.path.join(folder, "iso3166.tab"), encoding="utf-8") as f:
@@ -119,7 +126,7 @@ def find_places(typed, places, limit=8):
             rank = 1
         elif f" {want}" in f" {have}":
             rank = 2
-        elif all(f" {word}" in f" {have} {plain(remark)} {plain(zone)}" for word in want.split()):
+        elif all(f" {word}" in f" {have} {plain(remark)}" for word in want.split()):
             rank = 3
         else:
             continue
@@ -385,27 +392,27 @@ def more(screen, a, found):
         options = [("Keyboard", a["keyboard"][1]), ("Drive", a["disk"]["name"]), ("Computer name", a["host"]), ("Encrypt the drive", "Yes, it asks for a password at every start" if a["encrypt"] else "No"),
                    ("Sign in from other computers with SSH", "Yes, from your own network" if a["ssh"] else "No"), ("Done", "")]
         try:
-            at = screen.choose("More options", options)
+            at = screen.choose("More options", options, at)
+        except Back:
+            return
+        if at == len(options) - 1:
+            return
+        try:
             if at == 0:
-                n = [k[0] for k in KEYBOARDS].index(a["keyboard"][0])
-                a["keyboard"] = pick_keyboard(screen, n)
+                a["keyboard"] = pick_keyboard(screen, [k[0] for k in KEYBOARDS].index(a["keyboard"][0]))
             elif at == 1:
                 a["disk"] = found[screen.choose("Which drive?", [(d["name"], drive_note(d)) for d in found], found.index(a["disk"]))]
             elif at == 2:
                 a["host"] = screen.ask("The name of this computer on your network", [("Name", a["host"], False)], lambda h: "" if re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?", h) else "Small letters, digits and dashes only.", lower=True)[0]
+            elif at == 3 and a["encrypt"]:
+                a["encrypt"] = ""
             elif at == 3:
-                if a["encrypt"]:
-                    a["encrypt"] = ""
-                else:
-                    a["encrypt"] = screen.ask("A password for the drive", [("Password", "", True), ("Again", "", True)], password_problem,
-                                              notes=["Someone has to type it at every start, also after a power cut.", "Without it, nobody can read the drive. Not even you."])[0]
-            elif at == 4:
-                a["ssh"] = not a["ssh"]
+                a["encrypt"] = screen.ask("A password for the drive", [("Password", "", True), ("Again", "", True)], password_problem,
+                                          notes=["Someone has to type it at every start, also after a power cut.", "Without it, nobody can read the drive. Not even you."])[0]
             else:
-                return
+                a["ssh"] = not a["ssh"]
         except Back:
-            if at == 0 or at == 5:
-                return
+            pass
 
 
 def pick_keyboard(screen, at):
@@ -488,8 +495,8 @@ def work(screen, a):
         part, what = progress()
         # It never goes back, and it creeps on during a long step, so nobody thinks it hangs.
         shown = max(shown, part, min(shown + 0.0008, part + 0.05, 0.99))
-        full = int(shown * (WIDTH - 8))
-        screen.draw("Installing", [what, "", f"\033[46m{' ' * full}\033[0;100m{' ' * (WIDTH - 8 - full)}\033[0m {int(shown * 100):3d}%", "", f"\033[90m{clock(time.time() - started)}\033[0m"], "You can leave it alone.")
+        full = max(int(shown * (WIDTH - 8)), 3)
+        screen.draw("Installing", [what, "", f"\033[46m{' ' * full}\033[0;90m{'░' * (WIDTH - 8 - full)}\033[0m {int(shown * 100):3d}%", "", f"\033[90m{clock(time.time() - started)}\033[0m"], "You can leave it alone.")
         screen.key(0.5)
     if os.path.exists(path):
         os.unlink(path)

@@ -131,8 +131,8 @@ class VM:
         picture = WORK / f"{self.name}.ppm"
         self.monitor(f"screendump {picture}")
         data = picture.read_bytes()
-        # Long enough not to be a letter, in either half of a bar that is half full.
-        return any(color * 200 in data for color in (b"\x00\xaa\xaa", b"\x55\x55\x55"))
+        # Too long to be a part of a letter.
+        return b"\x00\xaa\xaa" * 20 in data
 
     def off(self):
         try:
@@ -310,7 +310,7 @@ def guided(uefi, encrypted=False, server=False, offline=False):
         t = time.time()
         vm.pump(15)
         vm.shot(f"{name}-installing")
-        done = until(lambda: not vm.installing(), 1200, 3)
+        done = until(lambda: not vm.installing(), 600, 3)
         took = time.time() - t
         vm.shot(f"{name}-done")
         if not check(f"The installer finishes on {kind}", done, f"{took:.0f}s"):
@@ -324,7 +324,7 @@ def guided(uefi, encrypted=False, server=False, offline=False):
                 keys(vm, DISK_PASSWORD + "\n")
                 vm.pump(20)
             return web.up()
-        up = until(there, 900 if encrypted else 1500, 5)
+        up = until(there, 900 if encrypted else 600, 5)
         vm.shot(f"{name}-installed")
         check(f"The guided installer, then MODC by itself, on {kind}", up, f"{time.time() - t:.0f}s after the restart")
         s, b = web.call("/api/auth/login", {"username": USER, "password": PASSWORD})

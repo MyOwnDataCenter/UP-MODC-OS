@@ -16,10 +16,10 @@ const python = (code, env = {}) => {
 test('a few letters find the place, the likely one first', () => {
 	const out = python(`
 p = i.load_places('/nonexistent')
-print(json.dumps([i.find_places(t, p)[0] for t in ('chi', 'FORT W', 'nashv', 'mumbai', 'geneva')] + [i.find_places('zzz', p), i.find_places('', p)[0][1]]))`)
+print(json.dumps([i.find_places(t, p)[0] for t in ('chi', 'FORT W', 'nashv', 'mumbai', 'geneva')] + [i.find_places('zzz', p), i.find_places('', p)[0][1], len(i.find_places('chica', p)), i.find_places('france', p)[0][0]]))`)
 	assert.deepEqual(out, [
 		['Chicago, Illinois', 'America/Chicago'], ['Fort Walton Beach, Florida', 'America/Chicago'], ['Nashville, Tennessee', 'America/Chicago'],
-		['Mumbai, India', 'Asia/Kolkata'], ['Geneva, Switzerland', 'Europe/Zurich'], [], 'America/New_York',
+		['Mumbai, India', 'Asia/Kolkata'], ['Geneva, Switzerland', 'Europe/Zurich'], [], 'America/New_York', 1, 'Paris, France',
 	])
 })
 
