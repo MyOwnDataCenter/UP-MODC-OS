@@ -67,6 +67,8 @@ class VM:
             machine = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-device", "virtio-vga"]
         args = [*machine, "-m", "8192", "-smp", str(os.cpu_count() or 4),
                 "-netdev", f"user,id=n,hostfwd=tcp:127.0.0.1:{SSH}-:22,hostfwd=tcp:127.0.0.1:{WEB}-:7780", "-device", "virtio-net-pci,netdev=n",
+                # The channel MODC and other hosts use to talk to a machine.
+                "-chardev", f"socket,id=ga,path={WORK / (name + '.agent')},server=on,wait=off", "-device", "virtio-serial-pci", "-device", "virtserialport,chardev=ga,name=org.qemu.guest_agent.0",
                 "-display", "none", "-serial", "stdio", "-monitor", f"unix:{self.mon},server,nowait"]
         if uefi:
             args += ["-drive", f"if=pflash,format=raw,readonly=on,file={CODE}", "-drive", f"if=pflash,format=raw,file={WORK / 'vars.fd'}"]
@@ -233,6 +235,8 @@ def server_checks(vm, name, web, kind):
     issue = as_casey("cat /etc/issue")[0]
     check("Its screen shows the address and the user name", re.search(r"http://\d+\.\d+\.\d+\.\d+:7780", issue) and USER in issue, issue)
     check("And not the password", PASSWORD not in issue and "the one you chose" in issue)
+    agent = as_casey("systemctl is-active qemu-guest-agent")[0]
+    check("The virtual machine's host can talk to it", agent == "active", agent)
     here = as_casey("pacman -Qq | grep -xE 'xorg-server|xlibre-xserver|i3-wm|lightdm|firefox|polybar|alacritty|picom|upquick|gtk3|gtk4|wayvnc|x11vnc'; systemctl get-default")[0]
     check("Nothing of a desktop is installed", here == "multi-user.target", here)
     check("The temporary sudo rule is gone", as_casey("ls /etc/sudoers.d", root=True)[0].count("zz-up-modc-setup") == 0)
