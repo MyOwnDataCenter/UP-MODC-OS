@@ -48,6 +48,11 @@ if [ "$edition" != server ]; then
 # My Own Data Center: opens its window once, when it is ready after the first start.
 exec --no-startup-id $lib/welcome
 EOF
+	# Its status in the top bar, also while it is being set up.
+	as_user tee "$home/.config/up/overrides/modc-bar.conf" >/dev/null <<EOF
+# My Own Data Center in the top bar: its status and address. Remove it with: modc widget off
+exec --no-startup-id $base/app/bin/modc-bar
+EOF
 fi
 
 # Some computers forget the boot entry the installer adds. This file is where they look then.

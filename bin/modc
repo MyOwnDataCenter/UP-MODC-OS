@@ -458,7 +458,33 @@ case "$cmd" in
 			on | off) ;;
 			*) echo "Use: modc widget on|off" >&2; exit 2 ;;
 		esac
-		if [ "$UP_LINUX" = 1 ]; then echo "Up Linux's bar has no place for this icon yet. Open My Own Data Center from Super+Space → Apps, or with: modc open"; exit 1; fi
+		if [ "$UP_LINUX" = 1 ]; then
+			bar_conf="${XDG_CONFIG_HOME:-$HOME/.config}/up/overrides/modc-bar.conf"
+			bar_lock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/modc-bar.lock"
+			bar_pid=$(head -n 1 "$bar_lock" 2>/dev/null)
+			if [[ "$bar_pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' <"/proc/$bar_pid/cmdline" 2>/dev/null | grep -q modc-bar; then kill "$bar_pid" 2>/dev/null; sleep 1.5; fi
+			if [ "$mode" = off ]; then
+				rm -f "$bar_conf"
+				echo "Removed My Own Data Center from the top bar. Put it back with: modc widget on"
+				exit 0
+			fi
+			mkdir -p "$(dirname "$bar_conf")"
+			printf '# My Own Data Center in the top bar: its status and address. Remove it with: modc widget off\nexec --no-startup-id %s\n' "$BASE/app/bin/modc-bar" >"$bar_conf"
+			# Now, too, when a desktop is running. An update has no screen of its own, so the bar is asked for its.
+			if desk=$(pgrep -u "$(id -u)" -x upquick | head -n 1) && [ -n "$desk" ]; then
+				(
+					while IFS= read -r -d '' pair; do case "$pair" in DISPLAY=* | XAUTHORITY=*) export "${pair?}" ;; esac; done <"/proc/$desk/environ"
+					# Not as a part of the service that runs the update, which would end it.
+					if command -v systemd-run >/dev/null 2>&1; then
+						systemd-run --user --quiet --collect --setenv=DISPLAY="$DISPLAY" ${XAUTHORITY:+--setenv=XAUTHORITY="$XAUTHORITY"} "$BASE/app/bin/modc-bar" 2>/dev/null
+					else
+						setsid "$BASE/app/bin/modc-bar" >/dev/null 2>&1 </dev/null &
+					fi
+				)
+			fi
+			echo "My Own Data Center is in the top bar: its status and address. Remove it with: modc widget off"
+			exit 0
+		fi
 		# Current Omarchy draws its own top bar (omarchy-shell, configured in ~/.config/omarchy/shell.json);
 		# older Omarchy used Waybar. The icon goes into whichever this desktop has.
 		SHELL_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"

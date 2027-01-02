@@ -1,0 +1,367 @@
+#!/usr/bin/python3
+"""This server's status and address in Up Linux's top bar.
+
+Up's bar (upquick) draws a fixed set of items. This is a small window of its own that lives inside the
+bar's window, in the free space beside Up's items, so it moves, hides and goes away together with the bar.
+A theme change restarts the bar and takes this window with it. That is why a second process (the one that
+was started) puts it back.
+"""
+import ctypes
+import fcntl
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+CLASS = "UpQuickBar"
+SERVICES = ["omarchyd.service", "omarchy-server-web.service"]
+SETUP_STATE = "/var/lib/up-modc/state"
+MARGIN = 14
+CLOSE, ROOM = 8, 30
+CHECK_SECONDS = 4
+GREEN, AMBER = "#4ade80", "#fbbf24"
+DEFAULT_THEME = {"background": "#1e1e2e", "foreground": "#cdd6f4", "accent": "#89b4fa", "urgent": "#f38ba8", "fontFamily": "DejaVu Sans Mono"}
+
+
+def config_dir(environ=os.environ):
+    return environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def port(environ=os.environ):
+    try:
+        with open(os.path.join(config_dir(environ), "systemd/user/omarchy-server-web.service"), encoding="utf-8") as f:
+            words = f.read().split()
+        found = words[words.index("--port") + 1]
+        return int(found) if found.isdigit() else 7780
+    except (OSError, ValueError, IndexError):
+        return 7780
+
+
+def theme(environ=os.environ):
+    colors = dict(DEFAULT_THEME)
+    try:
+        with open(os.path.join(config_dir(environ), "upquick/theme.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+        for key in colors:
+            value = saved.get(key)
+            if isinstance(value, str) and (key == "fontFamily" or (len(value) == 7 and value[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in value[1:]))):
+                colors[key] = value
+    except (OSError, ValueError, AttributeError):
+        pass
+    return colors
+
+
+def address():
+    """This computer's address on the network. Nothing is sent: a UDP socket only picks the way out."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("1.1.1.1", 80))
+            return s.getsockname()[0]
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(["ip", "-j", "-4", "addr", "show", "scope", "global"], capture_output=True, text=True, timeout=5).stdout
+        return next((a["local"] for link in json.loads(out) for a in link.get("addr_info", []) if a.get("local")), "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+
+
+def borrowed(run=subprocess.run, connect=socket.create_connection):
+    """In a virtual machine on another My Own Data Center, unless it was given an address of its own: the network
+    in between (passt) hands out that computer's address. It is known by its hardware address, or because the
+    "router" is that computer and answers on My Own Data Center's port."""
+    def ip(*args):
+        try:
+            return run(["ip", "-j", "-4", *args], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    try:
+        gateway = next((r.get("gateway") for r in json.loads(ip("route", "show", "default") or "[]") if r.get("gateway")), None)
+        if not gateway:
+            return False
+        if any(n.get("lladdr", "").lower() == "9a:55:9a:55:9a:55" for n in json.loads(ip("neigh", "show", gateway) or "[]")):
+            return True
+        connect((gateway, 7780), 0.5).close()
+        return True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def answers(number):
+    try:
+        socket.create_connection(("127.0.0.1", number), 1).close()
+        return True
+    except OSError:
+        return False
+
+
+def units():
+    try:
+        return subprocess.run(["systemctl", "--user", "is-active", *SERVICES], capture_output=True, text=True, timeout=5).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def setting_up(path=SETUP_STATE):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip() in ("waiting", "working")
+    except OSError:
+        return False
+
+
+def status(up, unit_states, busy):
+    """What the dot says: running, starting, setup or off."""
+    if up and (not unit_states or unit_states[0] == "active"):
+        return "running"
+    if busy:
+        return "setup"
+    if any(s in ("activating", "reloading", "active") for s in unit_states):
+        return "starting"
+    return "off"
+
+
+def labels(state, ip, number, shared=False):
+    """The text, from the longest to the shortest. The first one that fits is shown."""
+    if state == "running" and shared:
+        return ["MODC has no address of its own", "MODC no own address", "MODC"]
+    if state == "running":
+        return [f"MODC {ip}:{number}", f"{ip}:{number}", "MODC"] if ip else ["MODC no network", "MODC"]
+    return {"setup": ["MODC is being set up", "MODC setup", "MODC"], "starting": ["MODC starting", "MODC"], "off": ["MODC off"]}[state]
+
+
+def free_space(pixels, width, height, stride, channels, own=None):
+    """The widest stretch of the bar with nothing drawn in it, as (left, right). `own` is this item's place."""
+    def column(x):
+        return bytes(pixels[y * stride + x * channels + c] for y in range(3, height - 3) for c in range(3))
+
+    def empty(x):
+        if own and own[0] <= x < own[1]:
+            return True
+        col = column(x)
+        return col == col[:3] * (len(col) // 3)
+
+    best, start, color = (0, 0), None, None
+    for x in range(width + 1):
+        here = x < width and empty(x)
+        shade = None if not here or (own and own[0] <= x < own[1]) else column(x)[:3]
+        # A marked workspace is one even color too, but not the bar's.
+        if here and start is not None and shade is not None and color is not None and shade != color:
+            here_start = x
+            if x - start > best[1] - best[0]:
+                best = (start, x)
+            start, color = here_start, shade
+            continue
+        if here:
+            start = x if start is None else start
+            color = color or shade
+        elif start is not None:
+            if x - start > best[1] - best[0]:
+                best = (start, x)
+            start, color = None, None
+    return best
+
+
+def spot(left, right, wide, own=None):
+    """Where to put it: near the items on the right, which grow and shrink with their numbers. It stays while
+    that is fine, and steps aside when one of them has come too close."""
+    if own:
+        gap = right - own[1]
+        if gap < CLOSE:
+            return max(own[0] - 48, left + 4)
+        if own[1] - own[0] == wide and gap <= 72 and own[0] >= left + 4:
+            return own[0]
+    return max(right - wide - ROOM, left + 4)
+
+
+def find_bar():
+    """The bar's window. xdotool comes with Up."""
+    try:
+        out = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", f"^{CLASS}$"], capture_output=True, text=True, timeout=5).stdout.split()
+        return int(out[-1]) if out else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def modc(*args):
+    command = shutil.which("modc") or os.path.expanduser("~/.local/bin/modc")
+    subprocess.Popen([command, *args], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def put_inside(window_id, bar_id, x):
+    """GTK does not paint a window it knows to be inside another program's. So it isn't told.
+    True when it really is inside: the bar can end at any moment."""
+    x11 = ctypes.CDLL("libX11.so.6")
+    window, number = ctypes.c_ulong, ctypes.c_uint
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    display = ctypes.c_void_p(x11.XOpenDisplay(None))
+    if not display:
+        return False
+    root, parent, children, count = window(), window(), ctypes.c_void_p(), number()
+    x11.XReparentWindow(display, window(window_id), window(bar_id), x, 0)
+    x11.XSync(display, 0)
+    found = x11.XQueryTree(display, window(window_id), ctypes.byref(root), ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count))
+    x11.XCloseDisplay(display)
+    return bool(found) and parent.value == bar_id
+
+
+def show(bar_id):
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import Gdk, GdkX11, GLib, Gtk
+
+    GLib.set_prgname("modc-bar")
+    bar = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), bar_id)
+    if bar is None:
+        return
+    number = port()
+    now = {"state": "starting", "ip": "", "theme": theme(), "own": None, "inside": False, "shared": False, "asked": 0}
+    window = Gtk.Window(type=Gtk.WindowType.POPUP)
+    window.set_has_tooltip(True)
+    window.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    text = Gtk.Label(xalign=0)
+    window.add(text)
+    style = Gtk.CssProvider()
+    window.get_style_context().add_provider(style, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    text.get_style_context().add_provider(style, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+    def fill(label):
+        """Write it and say how wide it is."""
+        t = now["theme"]
+        dot = {"running": AMBER if now["shared"] else GREEN, "off": t["urgent"]}.get(now["state"], AMBER)
+        family = t["fontFamily"].replace('"', "").replace("\\", "")
+        style.load_from_data(f'* {{ background: {t["background"]}; color: {t["foreground"]}; font-family: "{family}", "DejaVu Sans Mono", monospace; font-size: 13px; padding: 0; margin: 0; border: 0; min-height: 0; }}'.encode())
+        text.set_markup(f'<span foreground="{dot}">●</span> {GLib.markup_escape_text(label)} <span foreground="{t["accent"]}">|</span>')
+        text.show()
+        return text.get_preferred_width()[1]
+
+    def place():
+        front = bar.get_screen().get_active_window()
+        if now["inside"] and front is not None and front.get_state() & Gdk.WindowState.FULLSCREEN:
+            return  # It covers the bar, and its picture is what would be read.
+        width, height = bar.get_width(), bar.get_height()
+        shot = Gdk.pixbuf_get_from_window(bar, 0, 0, width, height)
+        if not shot:
+            return
+        pixels = shot.get_pixels()
+        left, right = free_space(pixels, width, height, shot.get_rowstride(), shot.get_n_channels(), now["own"])
+        # The bar's own color, straight from the bar: its theme file can be ahead of it.
+        clear = next((x for x in range(left + 2, right) if not (now["own"] and now["own"][0] <= x < now["own"][1])), None)
+        if clear is not None:
+            at = clear * shot.get_n_channels() + 4 * shot.get_rowstride()
+            now["theme"]["background"] = "#%02x%02x%02x" % tuple(pixels[at:at + 3])
+        room = right - left - MARGIN - CLOSE
+        for label in labels(now["state"], now["ip"], number, now["shared"]):
+            wide = fill(label)
+            if wide <= room:
+                break
+        else:
+            now["own"] = None
+            window.hide()
+            return
+        x = spot(left, right, wide, now["own"])
+        if now["own"] and x < now["own"][0] and right - now["own"][1] < CLOSE:
+            # Something had grown to under this item, where it can't be seen. Look again when it can.
+            GLib.timeout_add(250, lambda: place() and False)
+        window.set_size_request(wide, height)
+        window.resize(wide, height)
+        window.move(x, 0)
+        if not now["inside"]:
+            now["inside"] = True
+            window.realize()
+            if not put_inside(window.get_window().get_xid(), bar_id, x):
+                os._exit(0)
+        window.show()
+        now["own"] = (x, x + wide)
+
+    def look():
+        if now["inside"] and find_bar() != bar_id:
+            os._exit(0)
+        up = answers(number)
+        now["state"] = status(up, units(), setting_up())
+        now["ip"] = address()
+        # Asked once a minute until it is true, and then it stays true: only a restart changes it.
+        if not now["shared"] and time.time() - now["asked"] > 60:
+            now["shared"], now["asked"] = borrowed(), time.time()
+        now["theme"] = theme()
+        place()
+        url = f"http://{now['ip']}:{number}" if now["ip"] else ""
+        head = {"running": "My Own Data Center is running", "setup": "My Own Data Center is being set up", "starting": "My Own Data Center is starting", "off": "My Own Data Center is off"}[now["state"]]
+        window.set_tooltip_text("\n".join([head, *([f"{now['ip']} is the computer this virtual machine runs on.", "In My Own Data Center there, shut this machine down, open", "Hardware, Address, and turn on Own address on the network."] if url and now["shared"] else [f"From other devices: {url}"] if url else ["No network"]), f"On this computer: http://localhost:{number}", "", "Click to open. Right-click for more."]))
+        return True
+
+    def menu(event):
+        m = Gtk.Menu()
+        url = f"http://{now['ip'] or 'localhost'}:{number}"
+
+        def copy():
+            board = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            board.set_text(url, -1)
+            board.store()
+        running = now["state"] == "running"
+        for entry in [("Open", lambda: modc("app")), ("Open in the browser", lambda: modc("open")), *([] if now["shared"] else [(f"Copy {url}", copy)]), None,
+                      *([("Restart the server", lambda: modc("restart")), ("Stop the server", lambda: modc("stop"))] if running else [("Start the server", lambda: modc("start"))])]:
+            if entry is None:
+                m.append(Gtk.SeparatorMenuItem())
+                continue
+            item = Gtk.MenuItem(label=entry[0])
+            item.connect("activate", lambda _i, act=entry[1]: act())
+            m.append(item)
+        m.attach_to_widget(window, None)
+        m.show_all()
+        m.popup_at_pointer(event)
+        window.menu = m
+
+    def press(_w, event):
+        if event.button == 1:
+            if now["state"] != "setup":
+                modc("app" if now["state"] == "running" else "start")
+        elif event.button == 3:
+            menu(event)
+        return True
+
+    window.connect("button-press-event", press)
+    # The bar ended and took this window along. The other process starts again with the next bar.
+    for gone in ("destroy", "unrealize"):
+        window.connect(gone, lambda _w: os._exit(0))
+    look()
+    parent = os.getppid()
+    GLib.timeout_add_seconds(1, lambda: os.getppid() == parent or Gtk.main_quit())
+    GLib.timeout_add_seconds(CHECK_SECONDS, look)
+    Gtk.main()
+
+
+def main():
+    if "--inside" in sys.argv:
+        bar = find_bar()
+        if bar:
+            show(bar)
+        return 0
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    lock = open(os.path.join(runtime, "modc-bar.lock"), "a+", encoding="utf-8")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"{os.getpid()}\n")
+    lock.flush()
+    gone = 0
+    while gone < 5:
+        # The desktop ended: there is no screen to ask any more.
+        gone = 0 if subprocess.run(["xdotool", "getdisplaygeometry"], capture_output=True).returncode == 0 else gone + 1
+        if find_bar():
+            subprocess.run([sys.executable, os.path.abspath(__file__), "--inside"])
+        time.sleep(1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

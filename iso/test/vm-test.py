@@ -487,7 +487,7 @@ def use():
     step("Desktop and app window")
     # The screen turns itself off after ten minutes without a key. The pictures need it on.
     ssh(as_user("xset s off -dpms; xset dpms force on"), ok=True)
-    window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
+    window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class '^modc$'")), 90)
     check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
     nap(12)
     # On top of it: the question whether to work with the keyboard or the mouse.
@@ -511,6 +511,10 @@ def use():
     nap(12)
     check("Switching to one keeps the wallpaper", state() == ["tokyo-night", wallpaper], f"{state()} after {took:.0f}s, expected {wallpaper}; {b} {[t.get('job') for t in (web.get('omarchy.themes') or {}).get('installed') or [] if t.get('job')]}")
     check("Up's bar is still there after the switch", ssh("pgrep -c -x upquick") != "0")
+    in_bar = until(lambda: ssh(as_user("DISPLAY=:0 xdotool search --onlyvisible --class '^Modc-bar$' | wc -l")).split()[-1:] == ["1"], 40)
+    check("The server's status is in Up's bar, also after the bar restarted", in_bar, ssh("pgrep -af modc-bar; cat /home/*/.config/up/overrides/modc-bar.conf"))
+    vm.pump(6)
+    vm.shot("top-bar")
     ssh(as_user("i3-msg workspace 2"))
     nap(3)
     vm.shot("tokyo-night")
@@ -641,7 +645,7 @@ def use():
         return isinstance(rows, list) and all(any(a["id"] == i and a["state"] == "running" for a in rows) for i in APPS)
     check("The apps are back by themselves", until(all_back, 180, 5))
     nap(15)
-    check("The window does not open again", ssh(as_user("xdotool search --onlyvisible --class modc")) == "")
+    check("The window does not open again", ssh(as_user("xdotool search --onlyvisible --class '^modc$'")) == "")
     ssh("rm /etc/lightdm/lightdm.conf.d/90-test.conf")
     vm.off()
 

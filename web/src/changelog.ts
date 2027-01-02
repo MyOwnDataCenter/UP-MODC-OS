@@ -2,6 +2,13 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1G',
+		date: '2027-01-02',
+		title: 'Your server in the top bar',
+		added: ['On Up Linux, the top bar shows whether My Own Data Center is running, and its address. Click it to open, right-click it to copy the address, restart or stop. “modc widget off” removes it.'],
+		fixed: ['An app’s download that gets stuck is started again after a minute, instead of failing after ten.'],
+	},
+	{
 		version: '1.0.1F',
 		date: '2027-01-01',
 		title: 'Desktop or server',
