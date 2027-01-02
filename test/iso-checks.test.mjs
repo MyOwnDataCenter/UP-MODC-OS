@@ -34,6 +34,11 @@ test('the setup service matches the files the install step puts in place', async
 	assert.ok(first.includes('https://github.com/MyOwnDataCenter/UP-MODC-OS.git'))
 })
 
+test('in a virtual machine the install adds the QEMU guest agent, and a failure only warns', async () => {
+	const hook = await read('iso/target/900-modc.sh')
+	assert.match(hook, /if systemd-detect-virt --vm --quiet 2>\/dev\/null; then\n[^\n]*\n\tpacman -S --needed --noconfirm qemu-guest-agent \|\| warn /)
+})
+
 test('the account password is never put on a command line', async () => {
 	const hook = await read('iso/target/900-modc.sh')
 	assert.match(hook, /timeout 20 head -n 1 "\$STATE\/modc-owner" \| as_user node .*create-owner --password-stdin/)

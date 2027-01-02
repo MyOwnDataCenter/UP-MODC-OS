@@ -78,6 +78,14 @@ if [ -n "$packages" ]; then
 	pacman -S --needed --noconfirm $packages || { sleep 5; pacman -Syu --needed --noconfirm $packages; } || ok=0
 fi
 
+# In a virtual machine, the QEMU guest agent lets the computer it runs on see its address and put
+# My Own Data Center's connector in it, which gives it a terminal there. Real hardware needs none.
+# It starts by itself when the machine has the agent's channel, so there is nothing to enable.
+if systemd-detect-virt --vm --quiet 2>/dev/null; then
+	say "adding the guest agent for virtual machines"
+	pacman -S --needed --noconfirm qemu-guest-agent || warn "the guest agent was not added; to add it later: sudo pacman -S qemu-guest-agent"
+fi
+
 if [ "$ok" = 1 ]; then
 	say "getting its parts"
 	as_user mkdir -p "$base"
