@@ -14,6 +14,21 @@ address() {
 	printf '%s' "$addr"
 }
 
+# In a virtual machine on another My Own Data Center, unless it was given an address of its own. The network in
+# between (passt) hands out that computer's address. It is known by its hardware address, or because the "router"
+# is that computer and answers on My Own Data Center's port.
+looked=0 shared=0
+borrowed() {
+	[ "$shared" = 0 ] || return 0
+	[ "$looked" = 0 ] || [ $((SECONDS - looked)) -ge 60 ] || return 1
+	looked=$((SECONDS + 1))
+	local gw
+	gw=$(ip -4 route show default 2>/dev/null | sed -n 's/^default via \([0-9.]*\) .*/\1/p' | head -1)
+	[ -n "$gw" ] || return 1
+	if ip -4 neigh show "$gw" 2>/dev/null | grep -qi '9a:55:9a:55:9a:55' || timeout 1 bash -c ": </dev/tcp/$gw/7780" 2>/dev/null; then shared=1; fi
+	[ "$shared" = 1 ]
+}
+
 text() {
 	local state user home port addr name
 	state=$(cat "$var/state" 2>/dev/null)
@@ -29,7 +44,10 @@ text() {
 	fi
 	case "$state" in
 		ready)
-			if [ -n "$addr" ]; then
+			if [ -n "$addr" ] && borrowed; then
+				printf '  My Own Data Center is ready, but this virtual machine has no address of its own:\n  %s is the computer it runs on.\n\n' "$addr"
+				printf '  In My Own Data Center on that computer, shut this machine down, open\n  %sHardware, Address%s, and turn on %sOwn address on the network%s.\n\n' "$b" "$n" "$b" "$n"
+			elif [ -n "$addr" ]; then
 				printf '  My Own Data Center is ready. On your phone or computer, open:\n\n      %shttp://%s:%s%s\n\n' "$b" "$addr" "$port" "$n"
 			fi
 			printf '  User name:  %s%s%s\n  Password:   the one you chose when you installed\n\n' "$b" "$user" "$n"
@@ -57,6 +75,7 @@ show() {
 if [ "${1:-}" = --once ]; then text; exit; fi
 last=""
 while :; do
+	[ "$(cat "$var/state" 2>/dev/null)" != ready ] || borrowed || true
 	now=$(text)
 	if [ "$now" != "$last" ]; then
 		show

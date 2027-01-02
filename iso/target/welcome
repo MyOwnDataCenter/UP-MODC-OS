@@ -20,6 +20,9 @@ done
 mkdir -p "$(dirname "$seen")"
 touch "$seen"
 address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+gateway=$(ip -4 route show default 2>/dev/null | sed -n 's/^default via \([0-9.]*\) .*/\1/p' | head -1)
+# A virtual machine with the address of the computer it runs on: opening it would open that one.
+if [ -n "$gateway" ] && { ip -4 neigh show "$gateway" 2>/dev/null | grep -qi '9a:55:9a:55:9a:55' || timeout 1 bash -c ": </dev/tcp/$gateway/7780" 2>/dev/null; }; then address=""; fi
 note -t 30000 "My Own Data Center is ready" "Sign in with your Up name and password.${address:+ From other devices: http://$address:7780}"
 "$HOME/.local/bin/modc" app &
 # After the window, so its picker is on top. Escape keeps the keyboard mode.
