@@ -16,8 +16,9 @@ The ISO puts Up Linux and MODC on an empty computer or virtual machine in one go
    sign in to GitHub, and download **up-modc-server-iso** at the bottom of the page. The ISO is inside the zip.
 2. Write it to a USB stick (balenaEtcher, Ventoy, `dd`), or give it to a virtual machine as its CD. A virtual
    machine needs at least 4 GB of memory and 40 GB of disk. Turn Secure Boot off.
-3. Connect a network cable, start from the ISO and answer Up's questions. **The drive you choose is erased.**
-4. Type `reboot` when it says it is done, and take the ISO out.
+3. Start from the ISO and answer a few questions: Desktop or Server, your name, a password, and your city. It needs no
+   network and takes a minute or two. **The drive is erased.**
+4. Take the ISO out when it says it is done, and press Enter.
 5. Sign in. MODC finishes setting itself up, which takes a few minutes the first time, and opens in its own
    window. Your MODC name and password are the ones you chose for Up.
 
