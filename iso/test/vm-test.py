@@ -359,7 +359,7 @@ def install():
         for k, v in answers.items():
             vm.send(f"echo '{k}={v}' >>/tmp/answers")
         if EXISTING:
-            vm.send("rm -rf /usr/local/share/up-modc/up/up-modc /usr/local/share/up-modc/up/migrations/900-modc.sh")
+            vm.send("rm -rf /usr/local/share/up-modc/up/up-modc/{source,up-commit,first-start,welcome,up-modc-setup.service} /usr/local/share/up-modc/up/migrations/900-modc.sh")
         vm.send(f"up-modc-install {'--server' if SERVER else '--desktop'} --answers /tmp/answers; echo INSTALLER_EXIT=$?")
         got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 14400 if ARM else 5400)
         if not check("Up installs from the ISO", got.endswith("OK")):
@@ -385,6 +385,7 @@ def install():
                      "mkdir -p /mnt/etc/lightdm/lightdm.conf.d",
                      f"printf '[Seat:*]\\nautologin-user={USER}\\nautologin-session=i3-up\\nuser-session=i3-up\\n' >/mnt/etc/lightdm/lightdm.conf.d/90-test.conf",
                      f"arch-chroot /mnt groupadd -f -r autologin; arch-chroot /mnt gpasswd -a {USER} autologin",
+                     "rm -rf /mnt/usr/local/share/up/up-modc",
                      "cp /mnt/var/log/up/install.log /tmp/i.log 2>/dev/null; grep -a 'MODC:' /tmp/i.log /var/log/up/install.log | tail -20",
                      "sync; umount -R /mnt; echo UNMOUNTED=$?"]:
             vm.send(line)
