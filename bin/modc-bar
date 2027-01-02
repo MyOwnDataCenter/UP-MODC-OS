@@ -68,6 +68,27 @@ def address():
         return ""
 
 
+def borrowed(run=subprocess.run, connect=socket.create_connection):
+    """In a virtual machine on another My Own Data Center, unless it was given an address of its own: the network
+    in between (passt) hands out that computer's address. It is known by its hardware address, or because the
+    "router" is that computer and answers on My Own Data Center's port."""
+    def ip(*args):
+        try:
+            return run(["ip", "-j", "-4", *args], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    try:
+        gateway = next((r.get("gateway") for r in json.loads(ip("route", "show", "default") or "[]") if r.get("gateway")), None)
+        if not gateway:
+            return False
+        if any(n.get("lladdr", "").lower() == "9a:55:9a:55:9a:55" for n in json.loads(ip("neigh", "show", gateway) or "[]")):
+            return True
+        connect((gateway, 7780), 0.5).close()
+        return True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def answers(number):
     try:
         socket.create_connection(("127.0.0.1", number), 1).close()
@@ -102,8 +123,10 @@ def status(up, unit_states, busy):
     return "off"
 
 
-def labels(state, ip, number):
+def labels(state, ip, number, shared=False):
     """The text, from the longest to the shortest. The first one that fits is shown."""
+    if state == "running" and shared:
+        return ["MODC has no address of its own", "MODC no own address", "MODC"]
     if state == "running":
         return [f"MODC {ip}:{number}", f"{ip}:{number}", "MODC"] if ip else ["MODC no network", "MODC"]
     return {"setup": ["MODC is being set up", "MODC setup", "MODC"], "starting": ["MODC starting", "MODC"], "off": ["MODC off"]}[state]
@@ -185,7 +208,7 @@ def show(bar_id):
     if bar is None:
         return
     number = port()
-    now = {"state": "starting", "ip": "", "theme": theme(), "own": None, "inside": False}
+    now = {"state": "starting", "ip": "", "theme": theme(), "own": None, "inside": False, "shared": False, "asked": 0}
     window = Gtk.Window(type=Gtk.WindowType.POPUP)
     window.set_has_tooltip(True)
     window.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
@@ -198,7 +221,7 @@ def show(bar_id):
     def fill(label):
         """Write it and say how wide it is."""
         t = now["theme"]
-        dot = {"running": GREEN, "off": t["urgent"]}.get(now["state"], AMBER)
+        dot = {"running": AMBER if now["shared"] else GREEN, "off": t["urgent"]}.get(now["state"], AMBER)
         family = t["fontFamily"].replace('"', "").replace("\\", "")
         style.load_from_data(f'* {{ background: {t["background"]}; color: {t["foreground"]}; font-family: "{family}", "DejaVu Sans Mono", monospace; font-size: 13px; padding: 0; margin: 0; border: 0; min-height: 0; }}'.encode())
         text.set_markup(f'<span foreground="{dot}">●</span> {GLib.markup_escape_text(label)} <span foreground="{t["accent"]}">|</span>')
@@ -221,7 +244,7 @@ def show(bar_id):
             at = clear * shot.get_n_channels() + 4 * shot.get_rowstride()
             now["theme"]["background"] = "#%02x%02x%02x" % tuple(pixels[at:at + 3])
         room = right - left - MARGIN - 8
-        for label in labels(now["state"], now["ip"], number):
+        for label in labels(now["state"], now["ip"], number, now["shared"]):
             wide = fill(label)
             if wide <= room:
                 break
@@ -247,11 +270,14 @@ def show(bar_id):
         up = answers(number)
         now["state"] = status(up, units(), setting_up())
         now["ip"] = address()
+        # Asked once a minute until it is true, and then it stays true: only a restart changes it.
+        if not now["shared"] and time.time() - now["asked"] > 60:
+            now["shared"], now["asked"] = borrowed(), time.time()
         now["theme"] = theme()
         place()
         url = f"http://{now['ip']}:{number}" if now["ip"] else ""
         head = {"running": "My Own Data Center is running", "setup": "My Own Data Center is being set up", "starting": "My Own Data Center is starting", "off": "My Own Data Center is off"}[now["state"]]
-        window.set_tooltip_text("\n".join([head, *([f"From other devices: {url}"] if url else ["No network"]), f"On this computer: http://localhost:{number}", "", "Click to open. Right-click for more."]))
+        window.set_tooltip_text("\n".join([head, *([f"{now['ip']} is the computer this virtual machine runs on.", "In My Own Data Center there, shut this machine down, open", "Hardware, Address, and turn on Own address on the network."] if url and now["shared"] else [f"From other devices: {url}"] if url else ["No network"]), f"On this computer: http://localhost:{number}", "", "Click to open. Right-click for more."]))
         return True
 
     def menu(event):
@@ -263,7 +289,7 @@ def show(bar_id):
             board.set_text(url, -1)
             board.store()
         running = now["state"] == "running"
-        for entry in [("Open", lambda: modc("app")), ("Open in the browser", lambda: modc("open")), (f"Copy {url}", copy), None,
+        for entry in [("Open", lambda: modc("app")), ("Open in the browser", lambda: modc("open")), *([] if now["shared"] else [(f"Copy {url}", copy)]), None,
                       *([("Restart the server", lambda: modc("restart")), ("Stop the server", lambda: modc("stop"))] if running else [("Start the server", lambda: modc("start"))])]:
             if entry is None:
                 m.append(Gtk.SeparatorMenuItem())
