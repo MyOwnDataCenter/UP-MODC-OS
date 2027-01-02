@@ -64,12 +64,6 @@ if [ -f "/boot/EFI/GRUB/grub$efi.efi" ] && [ ! -e "/boot/EFI/BOOT/BOOT${efi^^}.E
 	cp "/boot/EFI/GRUB/grub$efi.efi" "/boot/EFI/BOOT/BOOT${efi^^}.EFI"
 fi
 
-# In a virtual machine, MODC or another host can then see its address and shut it down properly.
-# Arch starts the agent by itself when the host offers the channel for it.
-case "$(systemd-detect-virt --vm 2>/dev/null)" in
-	kvm | qemu) pacman -S --needed --noconfirm qemu-guest-agent || warn "the guest agent was not installed" ;;
-esac
-
 ok=1
 say "installing its packages"
 packages=$(as_user bash "$var/source/install.sh" --packages) || ok=0
