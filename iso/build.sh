@@ -79,14 +79,11 @@ memtest86+
 memtest86+-efi
 mkinitcpio
 mkinitcpio-archiso
-mkinitcpio-nfs-utils
 nano
-nbd
 nvme-cli
 openssh
 parted
 pciutils
-pv
 python
 qemu-guest-agent
 squashfs-tools
@@ -141,6 +138,12 @@ grep -rlE 'Arch Linux' "$P/efiboot" "$P/syslinux" "$P/grub" 2>/dev/null | while 
 	sed -i -e 's/Arch Linux install medium/Install Up MODC Server/g' -e 's/Arch Linux/Up MODC Server/g' "$f"
 done
 
+# The menu is for the few who need it. Everyone else waits for it.
+sed -i 's/^timeout .*/timeout 3/' "$P/efiboot/loader/loader.conf"
+sed -i 's/^TIMEOUT .*/TIMEOUT 30/' "$P"/syslinux/*.cfg
+# Starting over the network would put every network driver in the start-up image, and that is on the ISO twice.
+sed -i 's/ archiso_pxe_[a-z]*//g' "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+
 # --- The systems that are installed, complete, in the same image as the live one. Files that are in more than one
 # of them are kept once.
 conf="$work/pacman.conf"
@@ -157,10 +160,15 @@ trust "$tree/configs/keys/up-pkgs.asc"
 printf '\n[up-pkgs]\nServer = https://github.com/calledtoconstruct/up-pkgs/releases/download/$arch\nSigLevel = Required\n' >>"$conf"
 export UP_MODC_SYSTEMS="$work/systems"
 for edition in desktop server; do "$here/system/make-system.sh" "$edition" "$UP_MODC_SYSTEMS/$edition" "$tree" "$conf"; done
+# The same kernel, so the same start-up image does for both, and is on the ISO once.
+if cmp -s "$UP_MODC_SYSTEMS"/{desktop,server}/boot/vmlinuz-linux || [ "$arch" = aarch64 ]; then cp "$UP_MODC_SYSTEMS"/{desktop,server}/boot/initramfs-linux.img; fi
+ls -l "$UP_MODC_SYSTEMS"/*/boot
 # mkarchiso packs its folder with mksquashfs. The one in front of it puts the systems in that folder first.
 PATH="$here/system/bin:$PATH" "$mkarchiso" -v -r -w "$work/build" -o "$work/out" "$P"
 iso=$(ls "$work"/out/*.iso | head -1)
 mv "$iso" "$out/$name.iso"
 (cd "$out" && sha256sum "$name.iso" >"$name.iso.sha256")
 printf 'Up Linux %s (%s)\nMODC %s (%s)\n' "$up_version" "$UP_COMMIT" "$modc_version" "$(git -c safe.directory='*' -C "$root" rev-parse HEAD)" | tee "$out/versions.txt"
-ls -lh "$out"
+ls -l "$out"
+# GitHub's releases take files up to 2 GiB.
+[ "$(stat -c %s "$out/$name.iso")" -lt 2147483648 ] || { echo "The ISO is too large to publish" >&2; exit 1; }

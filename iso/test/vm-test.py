@@ -282,6 +282,7 @@ def guided(uefi, encrypted=False, server=False, offline=False):
     try:
         started = time.time()
         # The ISO's menu, then the first question by itself.
+        vm.pump(8)
         until(vm.installing, 180, 3)
         vm.pump(3)
         vm.shot(f"{name}-first-question")
