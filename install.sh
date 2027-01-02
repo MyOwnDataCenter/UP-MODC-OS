@@ -472,7 +472,7 @@ Categories=System;
 EOF
 fi
 if on_up; then
-	chmod +x "$APP/bin/modc-get" "$APP/bin/modc-mode"
+	chmod +x "$APP/bin/modc-get" "$APP/bin/modc-mode" "$APP/bin/modc-bar"
 	cat >"$APPS/modc-get.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -544,7 +544,8 @@ offer_top_bar_widget() {
 		touch "$BASE/.widget-offered"
 	fi
 }
-if ! on_up && ! on_server && [ ! -e "$BASE/.widget-offered" ]; then
+# On Up again at each update, so the new version is the one that runs. Taken away with "widget off", it stays away.
+if ! on_server && { [ ! -e "$BASE/.widget-offered" ] || { on_up && [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/up/overrides/modc-bar.conf" ]; }; }; then
 	offer_top_bar_widget
 fi
 
