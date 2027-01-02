@@ -32,6 +32,7 @@ import {installTargetId} from './install-target.mjs'
 import {usbComposeOverlay} from './usb.mjs'
 import {buildAppRedirectUris, buildOidcCaBundle, oidcComposeOverlay, oidcSummaryForStore, oidcVarsFor, parseManifestOidc, resolveAppOidcSpec} from './app-oidc.mjs'
 import {stoppedMessage} from './exec-error.mjs'
+import {retryStalled} from './stalled.mjs'
 import {ethernetLanLink, guestHostnameAllowed, lanIdentityWanted, macvlanName} from './guest-lan.mjs'
 
 export const APP_COOKIE = 'OMARCHY_APP_SESSION'
@@ -945,9 +946,12 @@ function securityOptBreaksConfinement(value) {
 	return /^[^=:]+[=:]unconfined$/.test(s)
 }
 
-function execP(cmd, args, {env, cwd, timeout = 10 * 60_000} = {}) {
+function execP(cmd, args, {download = false, ...options} = {}) {
+	return download ? retryStalled((signal) => execOnce(cmd, args, {...options, signal})) : execOnce(cmd, args, options)
+}
+function execOnce(cmd, args, {env, cwd, timeout = 10 * 60_000, signal} = {}) {
 	return new Promise((resolve, reject) => {
-		execFile(cmd, args, {cwd, timeout, maxBuffer: 32 * 1024 * 1024, env: {...process.env, ...env}}, (error, stdout, stderr) => {
+		execFile(cmd, args, {cwd, timeout, signal, maxBuffer: 32 * 1024 * 1024, env: {...process.env, ...env}}, (error, stdout, stderr) => {
 			if (error) {
 				error.message = stoppedMessage(cmd, error, timeout) ?? `${cmd}: ${(stderr || error.message).toString().trim().split('\n').slice(-3).join(' ')}`
 				return reject(error)
@@ -2769,7 +2773,7 @@ export function createApps({dataDir, home = os.homedir(), webPort = 7780, run = 
 		const oidcExtra = oidcFile(app.id)
 		if (await exists(oidcExtra)) files.push('-f', oidcExtra)
 		try {
-			const out = await run('docker-compose', ['-p', project(app.id), ...files, ...args], {env: composeEnv(app), cwd: appDir(app.id)})
+			const out = await run('docker-compose', ['-p', project(app.id), ...files, ...args], {env: composeEnv(app), cwd: appDir(app.id), download: args[0] === 'pull'})
 			if (args[0] === 'up') await onDisk()
 			return out
 		} catch (e) {
