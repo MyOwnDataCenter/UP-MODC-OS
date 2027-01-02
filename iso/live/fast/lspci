@@ -1,0 +1,5 @@
+#!/bin/bash
+# In lspci's place while installing. NVIDIA's own driver is not on the ISO. Without a network the card keeps
+# Linux's driver, which Up only knows by not being told about the card.
+if ip route show default 2>/dev/null | grep -q .; then exec /usr/bin/lspci "$@"; fi
+/usr/bin/lspci "$@" | grep -vi 'nvidia\|10de:'

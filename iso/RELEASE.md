@@ -5,14 +5,17 @@ One ISO that installs [Up Linux](https://github.com/calledtoconstruct/up) with M
 ### What you need
 - A computer or virtual machine with an Intel or AMD processor (not an Apple M-series Mac)
 - 4 GB of memory and a 40 GB drive or more
-- A wired internet connection while it installs, and Secure Boot turned off
+- Secure Boot turned off. It installs without the internet; an NVIDIA card gets its own driver only with it.
 
 ### Install it
 1. Download **up-modc-server.iso** below.
 2. Write it to a USB stick with [balenaEtcher](https://etcher.balena.io), or attach it to a virtual machine as its CD.
-3. Start from it, choose **Desktop** or **Server** (no desktop, just a terminal and the web page), and answer the questions. The name and password you choose are also your My Own Data Center sign-in.
-4. When it says it is done, type `reboot` and take the USB stick or CD out.
-5. Desktop: sign in, and My Own Data Center opens by itself after a minute or so. Server: its screen shows the address to open. From other devices, use `http://<its address>:7780`.
+3. Start from it and answer a few questions: **Desktop** or **Server**, your user name, a password (8 characters or more), and where you are (type a few letters of your city). The name and password are also your My Own Data Center sign-in.
+4. Choose **Erase the drive and install**. Encryption, another keyboard and the computer's name are under **More options**. It takes a minute or two.
+5. When it says it is done, take the USB stick out and press Enter.
+6. Desktop: sign in, and My Own Data Center opens by itself after a minute or so. Its status and address are in the top bar. Server: its screen shows the address to open.
+
+In a virtual machine on another My Own Data Center, turn on **Own address on the network** when you create it. Otherwise it has the address of the computer it runs on.
 
 ### Tested, in virtual machines only
 The guided install on UEFI and BIOS, signing in, remote desktop, apps from the App Store, a restart, an encrypted disk, and a server after a power cut. Not tested yet: real computers, Wi-Fi, virtual machines inside it, storage pools and Tailscale.

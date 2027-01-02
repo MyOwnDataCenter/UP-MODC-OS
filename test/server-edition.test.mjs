@@ -69,6 +69,11 @@ test('the server’s screen: setup first, then the address and the name, never a
 		assert.match(ready, new RegExp(`User name:  ${me}\\n`))
 		assert.match(ready, /Password:   the one you chose/)
 		assert.match(await screen('failed'), /first-start --terminal/)
+		// A virtual machine that has the address of the computer it runs on.
+		await ip('case "$*" in *default*) echo "default via 127.0.0.2 dev eth0 proto dhcp";; *neigh*) echo "127.0.0.2 dev eth0 lladdr 9a:55:9a:55:9a:55 REACHABLE";; *) echo "1.1.1.1 via 127.0.0.2 dev eth0 src 192.168.1.20 uid 0";; esac')
+		const shared = await screen('ready')
+		assert.match(shared, /192\.168\.1\.20 is the computer it runs on/)
+		assert.doesNotMatch(shared, /http:/)
 		await ip('exit 2')
 		assert.match(await screen('ready'), /No network yet/)
 	} finally {

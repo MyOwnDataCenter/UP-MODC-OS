@@ -34,7 +34,7 @@ git clone --quiet --branch "$UP_BRANCH" "$UP_REPO" "$tree"
 git -C "$tree" merge-base --is-ancestor "$UP_COMMIT" "origin/$UP_BRANCH" || { echo "Up commit $UP_COMMIT is not on $UP_BRANCH" >&2; exit 1; }
 git -C "$tree" reset --quiet --hard "$UP_COMMIT"
 up_version=$(tr -d '[:space:]' <"$tree/version")
-for f in install.sh install-unattended.sh bootstrap.sh setup.sh configs/scripts/state-utils.sh; do
+for f in install-unattended.sh bootstrap.sh setup.sh configs/scripts/state-utils.sh; do
 	[ -f "$tree/$f" ] || { echo "Up no longer has $f, which this ISO needs" >&2; exit 1; }
 done
 grep -q 'migrations/\*\.sh' "$tree/setup.sh" || { echo "Up's setup.sh no longer runs migrations, which is where MODC is added" >&2; exit 1; }
@@ -45,10 +45,6 @@ install -d "$tree/up-modc"
 install -m755 "$here/target/first-start" "$here/target/welcome" "$tree/up-modc/"
 install -m644 "$here/target/up-modc-setup.service" "$tree/up-modc/"
 cp -r "$here/target/server" "$tree/up-modc/server"
-# The server edition changes a few words in Up's installer when it starts. Better to find out here that they moved.
-cp -r "$tree" "$work/try-server"
-"$work/try-server/up-modc/server/prepare-installer" "$work/try-server" server
-rm -rf "$work/try-server"
 printf '/migrations/900-modc.sh\n/up-modc/\n' >>"$tree/.git/info/exclude"
 [ -z "$(git -C "$tree" status --porcelain)" ] || { echo "Up's files were changed:" >&2; git -C "$tree" status --short >&2; exit 1; }
 git -c safe.directory='*' clone --quiet --depth 1 "file://$root" "$tree/up-modc/source"
@@ -56,11 +52,47 @@ git -c safe.directory='*' clone --quiet --depth 1 "file://$root" "$tree/up-modc/
 # --- The live system
 printf 'UP_MODC_UP_VERSION=%s\nUP_MODC_MODC_VERSION=%s\n' "$up_version" "$modc_version" >"$P/airootfs/usr/local/share/up-modc/versions"
 install -Dm755 "$here/live/up-modc-install" "$P/airootfs/usr/local/bin/up-modc-install"
+install -Dm755 "$here/live/installer" "$P/airootfs/usr/local/share/up-modc/installer"
+cp -r "$here/live/fast" "$P/airootfs/usr/local/share/up-modc/fast"
 install -Dm755 "$here/live/hand-over-password" "$P/airootfs/usr/local/bin/hand-over-password"
 echo 'file_permissions["/usr/local/bin/up-modc-install"]="0:0:755"' >>"$P/profiledef.sh"
 echo 'file_permissions["/usr/local/bin/hand-over-password"]="0:0:755"' >>"$P/profiledef.sh"
 # mkarchiso gives every file mode 644 unless it is listed, so the scripts are listed.
 (cd "$P/airootfs" && find usr/local/share/up-modc -type f -perm /111 -not -path '*/.git/*' -not -path '*/up-modc/source/*' -printf 'file_permissions["/%p"]="0:0:755"\n') >>"$P/profiledef.sh"
+# Only what it takes to start and install. Most of it is in the systems too, and is then on the ISO once.
+cat >"$P/packages.x86_64" <<'EOF'
+amd-ucode
+arch-install-scripts
+base
+cryptsetup
+dosfstools
+e2fsprogs
+edk2-shell
+efibootmgr
+gptfdisk
+intel-ucode
+iwd
+less
+linux
+linux-firmware
+memtest86+
+memtest86+-efi
+mkinitcpio
+mkinitcpio-archiso
+nano
+nvme-cli
+openssh
+parted
+pciutils
+python
+qemu-guest-agent
+squashfs-tools
+sudo
+syslinux
+usbutils
+wireless-regdb
+zsh
+EOF
 packages="$P/packages.$arch"
 if [ "$arch" = aarch64 ]; then
 	# The same list, without what Arch Linux ARM does not have.
@@ -86,7 +118,7 @@ if [ "$arch" = aarch64 ]; then
 	} >>"$P/profiledef.sh"
 	sed -i 's/ memdisk / /' "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
 fi
-for pkg in git gptfdisk tmux; do grep -qx "$pkg" "$packages" || echo "$pkg" >>"$packages"; done
+for pkg in git; do grep -qx "$pkg" "$packages" || echo "$pkg" >>"$packages"; done
 cat >>"$P/airootfs/root/.zlogin" <<'EOF'
 
 if [[ $(tty) == /dev/tty1 && ! -e /tmp/up-modc-started ]]; then
@@ -106,9 +138,37 @@ grep -rlE 'Arch Linux' "$P/efiboot" "$P/syslinux" "$P/grub" 2>/dev/null | while 
 	sed -i -e 's/Arch Linux install medium/Install Up MODC Server/g' -e 's/Arch Linux/Up MODC Server/g' "$f"
 done
 
-"$mkarchiso" -v -r -w "$work/build" -o "$work/out" "$P"
+# The menu is for the few who need it. Everyone else waits for it.
+sed -i 's/^timeout .*/timeout 3/' "$P/efiboot/loader/loader.conf"
+sed -i 's/^TIMEOUT .*/TIMEOUT 30/' "$P"/syslinux/*.cfg
+# Starting over the network would put every network driver in the start-up image, and that is on the ISO twice.
+sed -i 's/ archiso_pxe_[a-z]*//g' "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+
+# --- The systems that are installed, complete, in the same image as the live one. Files that are in more than one
+# of them are kept once.
+conf="$work/pacman.conf"
+cp "$P/pacman.conf" "$conf"
+trust() { # KEY_FILE
+	pacman-key --add "$1"
+	pacman-key --lsign-key "$(gpg --show-keys --with-colons "$1" 2>/dev/null | awk -F: '/^fpr:/ { print $10; exit }')"
+}
+if [ "$arch" = x86_64 ]; then
+	trust "$tree/configs/keys/xlibre-archlinux.asc"
+	printf '\n[xlibre-stable]\nServer = https://packages.xlibre.net/arch/stable/$arch\nSigLevel = Required DatabaseOptional\n' >>"$conf"
+fi
+trust "$tree/configs/keys/up-pkgs.asc"
+printf '\n[up-pkgs]\nServer = https://github.com/calledtoconstruct/up-pkgs/releases/download/$arch\nSigLevel = Required\n' >>"$conf"
+export UP_MODC_SYSTEMS="$work/systems"
+for edition in desktop server; do "$here/system/make-system.sh" "$edition" "$UP_MODC_SYSTEMS/$edition" "$tree" "$conf"; done
+# The same kernel, so the same start-up image does for both, and is on the ISO once.
+if cmp -s "$UP_MODC_SYSTEMS"/{desktop,server}/boot/vmlinuz-linux || [ "$arch" = aarch64 ]; then cp "$UP_MODC_SYSTEMS"/{desktop,server}/boot/initramfs-linux.img; fi
+ls -l "$UP_MODC_SYSTEMS"/*/boot
+# mkarchiso packs its folder with mksquashfs. The one in front of it puts the systems in that folder first.
+PATH="$here/system/bin:$PATH" "$mkarchiso" -v -r -w "$work/build" -o "$work/out" "$P"
 iso=$(ls "$work"/out/*.iso | head -1)
 mv "$iso" "$out/$name.iso"
 (cd "$out" && sha256sum "$name.iso" >"$name.iso.sha256")
 printf 'Up Linux %s (%s)\nMODC %s (%s)\n' "$up_version" "$UP_COMMIT" "$modc_version" "$(git -c safe.directory='*' -C "$root" rev-parse HEAD)" | tee "$out/versions.txt"
-ls -lh "$out"
+ls -l "$out"
+# GitHub's releases take files up to 2 GiB.
+[ "$(stat -c %s "$out/$name.iso")" -lt 2147483648 ] || { echo "The ISO is too large to publish" >&2; exit 1; }

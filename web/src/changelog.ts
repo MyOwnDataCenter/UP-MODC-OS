@@ -2,6 +2,17 @@ export type Release = {version: string; date: string; title: string; added?: str
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '1.0.1H',
+		date: '2027-01-02',
+		title: 'Installs in about a minute',
+		added: [
+			'The installer ISO carries the whole system, so it installs in a minute or two, also without the internet.',
+			'It only asks for Desktop or Server, your name, a password, and your city, which you find by typing a few letters. The rest is under More options.',
+			'In a virtual machine that shares the address of the computer it runs on, the top bar and the server’s screen say so, and how to give it its own.',
+		],
+		fixed: ['The installer refuses a password that is too short for My Own Data Center, instead of leaving it without an account.'],
+	},
+	{
 		version: '1.0.1G',
 		date: '2027-01-02',
 		title: 'Your server in the top bar',

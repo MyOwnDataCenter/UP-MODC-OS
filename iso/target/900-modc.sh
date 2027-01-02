@@ -11,6 +11,7 @@ STATE=/up-state
 here=/root/up/up-modc
 lib=/usr/local/lib/up-modc
 var=/var/lib/up-modc
+ready=/usr/local/share/up-modc/ready
 # "server" when there is no desktop (server/setup.sh).
 edition=$(cat /etc/modc/edition 2>/dev/null || echo desktop)
 
@@ -63,12 +64,6 @@ if [ -f "/boot/EFI/GRUB/grub$efi.efi" ] && [ ! -e "/boot/EFI/BOOT/BOOT${efi^^}.E
 	cp "/boot/EFI/GRUB/grub$efi.efi" "/boot/EFI/BOOT/BOOT${efi^^}.EFI"
 fi
 
-# In a virtual machine, MODC or another host can then see its address and shut it down properly.
-# Arch starts the agent by itself when the host offers the channel for it.
-case "$(systemd-detect-virt --vm 2>/dev/null)" in
-	kvm | qemu) pacman -S --needed --noconfirm qemu-guest-agent || warn "the guest agent was not installed" ;;
-esac
-
 ok=1
 say "installing its packages"
 packages=$(as_user bash "$var/source/install.sh" --packages) || ok=0
@@ -89,6 +84,11 @@ if [ "$ok" = 1 ]; then
 	say "getting its parts"
 	as_user mkdir -p "$base"
 	as_user git clone --quiet --depth 1 "file://$var/source" "$base/app"
+	# They are on the ISO. This only looks whether they still fit, and gets them when they don't.
+	if [ -d "$ready/node_modules" ] && [ ! -e "$base/app/node_modules" ]; then
+		mv "$ready/node_modules" "$base/app/node_modules"
+		chown -R "$user:$user" "$base/app/node_modules"
+	fi
 	(cd "$base/app" && as_user node scripts/deps.mjs) || { warn "its parts were not downloaded; the first start will try again"; ok=0; }
 
 	missing=$(as_user bash "$var/source/install.sh" --packages) || missing=unknown

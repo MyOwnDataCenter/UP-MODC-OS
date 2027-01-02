@@ -1,0 +1,7 @@
+#!/bin/bash
+# In pacman-key's place while installing. The live system made this computer's keys while the questions were
+# asked, and they were copied along.
+case "${1:-}" in
+	--init | --populate) [ ! -s /etc/pacman.d/gnupg/pubring.gpg ] || [ ! -s /etc/pacman.d/gnupg/trustdb.gpg ] || exit 0 ;;
+esac
+exec /usr/bin/pacman-key "$@"

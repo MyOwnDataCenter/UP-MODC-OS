@@ -1,0 +1,537 @@
+#!/usr/bin/python3
+"""The installer's screens: a handful of questions, then a bar until it is done.
+
+It writes the answers and starts up-modc-install with them, which runs Up's own install scripts.
+Only Python's own library, so it works wherever the ISO starts.
+"""
+import glob
+import json
+import os
+import pwd
+import re
+import select
+import shutil
+import subprocess
+import sys
+import termios
+import time
+import tty
+import unicodedata
+
+STATE = "/tmp/up-state"
+RUN = "/run/up-modc"
+LOG = "/var/log/up-modc-install.log"
+UP_LOG = "/var/log/up/install.log"
+ZONES = "/usr/share/zoneinfo"
+SMALLEST = 20 * 10**9
+WIDTH = 64
+
+# Where people look for themselves, when that isn't the city the time zone is named after.
+PLACES = {
+    "America/New_York": "New York City, New York; New York; Florida; Georgia; North Carolina; South Carolina; Virginia; West Virginia; Maryland; Delaware; Washington DC; Pennsylvania; New Jersey; Connecticut; Rhode Island; Massachusetts; Vermont; New Hampshire; Maine; Ohio; Miami, Florida; Orlando, Florida; Tampa, Florida; Jacksonville, Florida; Tallahassee, Florida; Atlanta, Georgia; Charlotte, North Carolina; Raleigh, North Carolina; Boston, Massachusetts; Philadelphia, Pennsylvania; Pittsburgh, Pennsylvania; Columbus, Ohio; Cleveland, Ohio; Cincinnati, Ohio; Baltimore, Maryland; Richmond, Virginia",
+    "America/Chicago": "Chicago, Illinois; Illinois; Texas; Alabama; Mississippi; Louisiana; Arkansas; Missouri; Iowa; Minnesota; Wisconsin; Oklahoma; Kansas; Nebraska; South Dakota; North Dakota; Tennessee (Nashville, Memphis); Florida panhandle; Pensacola, Florida; Fort Walton Beach, Florida; Destin, Florida; Panama City, Florida; Houston, Texas; Dallas, Texas; Austin, Texas; San Antonio, Texas; Fort Worth, Texas; Nashville, Tennessee; Memphis, Tennessee; New Orleans, Louisiana; Birmingham, Alabama; Mobile, Alabama; Saint Louis, Missouri; Kansas City, Missouri; Minneapolis, Minnesota; Milwaukee, Wisconsin; Oklahoma City, Oklahoma; Omaha, Nebraska",
+    "America/Denver": "Denver, Colorado; Colorado; Utah; Montana; Wyoming; New Mexico; El Paso, Texas; Salt Lake City, Utah; Albuquerque, New Mexico; Colorado Springs, Colorado",
+    "America/Phoenix": "Phoenix, Arizona; Arizona; Tucson, Arizona",
+    "America/Los_Angeles": "Los Angeles, California; California; Washington; Oregon; Nevada; San Francisco, California; San Diego, California; San Jose, California; Sacramento, California; Seattle, Washington; Portland, Oregon; Las Vegas, Nevada",
+    "America/Detroit": "Detroit, Michigan; Michigan",
+    "America/Boise": "Boise, Idaho; Idaho",
+    "America/Indiana/Indianapolis": "Indiana",
+    "America/Kentucky/Louisville": "Kentucky; Louisville, Kentucky",
+    "America/Anchorage": "Alaska",
+    "Pacific/Honolulu": "Hawaii",
+    "America/Toronto": "Ottawa, Canada; Montreal, Canada; Quebec, Canada; Ontario, Canada",
+    "America/Edmonton": "Calgary, Canada; Alberta, Canada",
+    "America/Vancouver": "British Columbia, Canada",
+    "America/Mexico_City": "Guadalajara, Mexico",
+    "America/Sao_Paulo": "Rio de Janeiro, Brazil; Brasilia, Brazil",
+    "Europe/London": "England; Scotland; Wales; Manchester, England; Birmingham, England; Edinburgh, Scotland; Glasgow, Scotland",
+    "Europe/Berlin": "Munich, Germany; Hamburg, Germany; Frankfurt, Germany; Cologne, Germany",
+    "Europe/Madrid": "Barcelona, Spain; Valencia, Spain",
+    "Europe/Rome": "Milan, Italy; Naples, Italy",
+    "Europe/Paris": "Lyon, France; Marseille, France",
+    "Europe/Amsterdam": "Rotterdam, Netherlands; The Hague, Netherlands",
+    "Europe/Brussels": "Antwerp, Belgium",
+    "Europe/Zurich": "Geneva, Switzerland; Basel, Switzerland; Bern, Switzerland",
+    "Europe/Warsaw": "Krakow, Poland",
+    "Europe/Kyiv": "Kiev, Ukraine",
+    "Europe/Istanbul": "Ankara, Turkey",
+    "Asia/Kolkata": "Delhi, India; Mumbai, India; Bangalore, India; Chennai, India; Hyderabad, India",
+    "Asia/Shanghai": "Beijing, China; Shenzhen, China; Guangzhou, China",
+    "Asia/Tokyo": "Osaka, Japan; Kyoto, Japan",
+    "Asia/Dubai": "Abu Dhabi, United Arab Emirates",
+    "Asia/Ho_Chi_Minh": "Hanoi, Vietnam; Saigon, Vietnam",
+    "Asia/Karachi": "Lahore, Pakistan; Islamabad, Pakistan",
+    "Asia/Jerusalem": "Tel Aviv, Israel",
+    "Australia/Sydney": "Canberra, Australia",
+    "Pacific/Auckland": "Wellington, New Zealand; Christchurch, New Zealand",
+    "Africa/Johannesburg": "Cape Town, South Africa; Durban, South Africa; Pretoria, South Africa",
+    "UTC": "UTC, no time zone",
+}
+# Shown before anything is typed.
+FIRST = [("Eastern Time, New York", "America/New_York"), ("Central Time, Chicago", "America/Chicago"), ("Mountain Time, Denver", "America/Denver"),
+         ("Pacific Time, Los Angeles", "America/Los_Angeles"), ("London, United Kingdom", "Europe/London"), ("Berlin, Germany", "Europe/Berlin"),
+         ("Sydney, Australia", "Australia/Sydney"), ("UTC, no time zone", "UTC")]
+KEYBOARDS = [("us", "US English"), ("uk", "UK English"), ("de", "German"), ("fr", "French"), ("es", "Spanish"), ("la-latin1", "Latin American"), ("it", "Italian"),
+             ("pt-latin1", "Portuguese"), ("br-abnt2", "Brazilian"), ("nl", "Dutch"), ("be-latin1", "Belgian"), ("de_CH-latin1", "Swiss German"), ("dk", "Danish"),
+             ("no", "Norwegian"), ("sv-latin1", "Swedish"), ("fi", "Finnish"), ("pl", "Polish"), ("cz", "Czech"), ("hu", "Hungarian"), ("trq", "Turkish"),
+             ("ru", "Russian"), ("jp106", "Japanese"), ("dvorak", "US Dvorak"), ("colemak", "US Colemak")]
+
+
+# ---- What is asked and known, without a screen ----
+
+def plain(text):
+    text = unicodedata.normalize("NFKD", text)
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in text if not unicodedata.combining(c)).lower()).strip()
+
+
+def load_places(folder=ZONES):
+    """Every (name, zone, remark) that can be found by typing. The remark is only searched in."""
+    out = []
+    for zone, names in PLACES.items():
+        names = names.split("; ")
+        city = zone.split("/")[-1].replace("_", " ")
+        # The zone's own city before the others of that country.
+        if ", " in names[0] and all(plain(city) not in plain(name) for name in names):
+            names.insert(0, f"{city}, {names[0].split(', ')[-1]}")
+        out += [(name, zone, "") for name in names]
+    known = {(zone, plain(name.split(",")[0])) for name, zone, _ in out}
+    try:
+        with open(os.path.join(folder, "iso3166.tab"), encoding="utf-8") as f:
+            countries = dict(line.rstrip("\n").split("\t")[:2] for line in f if line.strip() and line[0] != "#")
+        with open(os.path.join(folder, "zone.tab"), encoding="utf-8") as f:
+            for line in f:
+                part = line.rstrip("\n").split("\t")
+                if line[0] == "#" or len(part) < 3:
+                    continue
+                city = part[2].split("/")[-1].replace("_", " ")
+                if (part[2], plain(city)) not in known:
+                    country = countries.get(part[0], part[0]).replace("Britain (UK)", "United Kingdom")
+                    out.append((f"{city}, {country}", part[2], part[3] if len(part) > 3 else ""))
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def find_places(typed, places, limit=8):
+    """Best first: the name starts with it, a word in it does, or every typed word is in there somewhere."""
+    want = plain(typed)
+    if not want:
+        return FIRST[:limit]
+    ranked = []
+    for n, (name, zone, remark) in enumerate(places):
+        have = plain(name)
+        if have == want:
+            rank = 0
+        elif have.startswith(want):
+            rank = 1
+        elif f" {want}" in f" {have}":
+            rank = 2
+        elif all(f" {word}" in f" {have} {plain(remark)}" for word in want.split()):
+            rank = 3
+        else:
+            continue
+        ranked.append((rank, n, name, zone))
+    return [(name, zone) for _rank, _n, name, zone in sorted(ranked)[:limit]]
+
+
+def name_problem(name, taken=None):
+    if taken is None:
+        taken = {p.pw_name for p in pwd.getpwall()}
+    if not name:
+        return "Type a name to sign in with."
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name):
+        return "Small letters and digits only, starting with a letter."
+    if name in taken or name in ("root", "admin", "up", "modc", "wheel", "users", "autologin"):
+        return f"{name} is used by the system. Choose another name."
+    return ""
+
+
+def password_problem(first, again):
+    if len(first) < 8:
+        return "Use at least 8 characters."
+    if first != first.strip():
+        return "It can't start or end with a space."
+    return "" if first == again else "The two are not the same. Type them again."
+
+
+def size_text(size):
+    return f"{size / 10**12:.1f} TB".replace(".0 ", " ") if size >= 10**12 else f"{size / 10**9:.0f} GB"
+
+
+def usable_disks(listing, live=()):
+    """Drives this can be installed on, the largest internal one first. Never the one the installer runs from."""
+    out = []
+    for d in listing.get("blockdevices", []):
+        size = int(d.get("size") or 0)
+        if d.get("type") != "disk" or d.get("ro") or size < SMALLEST or d["path"] in live or re.match(r"/dev/(loop|ram|zram|sr|fd|nbd)", d["path"]):
+            continue
+        kinds = {str(p.get("fstype") or "").lower() for p in d.get("children") or []} | {str(d.get("fstype") or "").lower()}
+        kinds.discard("")
+        if any("/run/archiso" in (m or "") for p in [d, *(d.get("children") or [])] for m in (p.get("mountpoints") or [])):
+            continue
+        holds = "Windows" if kinds & {"ntfs", "bitlocker"} else "another system or files" if kinds else ""
+        model = " ".join(str(d.get("model") or "").split()) or ("Virtual drive" if d["path"].startswith("/dev/vd") else "Drive")
+        out.append({"path": d["path"], "size": size, "name": f"{model}, {size_text(size)}", "usb": d.get("tran") == "usb", "holds": holds})
+    return sorted(out, key=lambda d: (d["usb"], -d["size"]))
+
+
+def disks():
+    out = subprocess.run(["lsblk", "-J", "-b", "-o", "PATH,TYPE,SIZE,RO,MODEL,TRAN,FSTYPE,MOUNTPOINTS"], capture_output=True, text=True).stdout
+    live = set()
+    source = subprocess.run(["findmnt", "-n", "-o", "SOURCE", "/run/archiso/bootmnt"], capture_output=True, text=True).stdout.strip()
+    if source:
+        live.add(source)
+        parent = subprocess.run(["lsblk", "-n", "-o", "PKNAME", source], capture_output=True, text=True).stdout.split()
+        live |= {f"/dev/{p}" for p in parent}
+    try:
+        return usable_disks(json.loads(out), live)
+    except ValueError:
+        return []
+
+
+def answers(a, uefi):
+    """What Up's installer reads, one line each."""
+    lines = {
+        "disk": a["disk"]["path"], "boot_mode": "uefi" if uefi else "bios",
+        # Some older computers only start from the older kind of partition table, which ends at 2 TB.
+        "partition_table_type": "gpt" if uefi or a["disk"]["size"] > 2 * 10**12 else "mbr",
+        "partition_choice": "1", "disk_passphrase": a["encrypt"], "hostname": a["host"], "timezone": a["zone"][1], "username": a["user"],
+        "fullname": a["user"], "password": a["password"], "nvidia_drivers": "auto", "ssh_setup": "yes" if a["ssh"] else "no",
+        "keymap": a["keyboard"][0], "locale": "en_US.UTF-8",
+    }
+    return "".join(f"{k}={v}\n" for k, v in lines.items())
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def progress(state=STATE, run=RUN):
+    """(how far from 0 to 1, what it does now), from what Up's scripts and the unpacking write down."""
+    def number(path):
+        text = read(path)
+        return int(text) if text.isdigit() else 0
+    step, total = number(f"{state}/progress_current.txt"), max(number(f"{state}/progress_total.txt"), 1)
+    copied = number(f"{run}/percent")
+    status = read(f"{state}/status.txt")
+    if status.startswith("My Own Data Center"):
+        return {"copying": 0.9, "installing its packages": 0.92, "getting its parts": 0.94, "creating your account": 0.97}.get(status.split(": ")[-1], 0.98), "Adding My Own Data Center"
+    if step < 7:
+        return 0.01 * step, "Preparing the drive"
+    if step == 7:
+        return 0.06 + 0.54 * copied / 100, "Copying the system"
+    done = 0.6 + 0.3 * min((step - 8) / max(total - 8, 1), 1)
+    missing = "Downloading the driver for your graphics card" if 16 <= step <= 18 and os.path.exists(f"{state}/downloading") else ""
+    return done, missing or ("Making it yours" if step < 16 else "Setting everything up" if step < 27 else "Making it start by itself")
+
+
+# ---- The screen ----
+
+class Back(Exception):
+    pass
+
+
+class Screen:
+    def __init__(self):
+        self.fd = sys.stdin.fileno()
+        self.saved = termios.tcgetattr(self.fd)
+
+    def __enter__(self):
+        tty.setcbreak(self.fd)
+        sys.stdout.write("\033[?25l")
+        return self
+
+    def __exit__(self, *_):
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, self.saved)
+        sys.stdout.write("\033[0m\033[?25h\n")
+        sys.stdout.flush()
+
+    def key(self, wait=None):
+        if not select.select([self.fd], [], [], wait)[0]:
+            return None
+        c = os.read(self.fd, 1)
+        if c == b"\033":
+            rest = b""
+            while select.select([self.fd], [], [], 0.05)[0] and len(rest) < 8:
+                rest += os.read(self.fd, 1)
+                if rest[-1:].isalpha() and rest[:1] in (b"[", b"O") and len(rest) > 1 or rest[-1:] == b"~":
+                    break
+            return {b"[A": "up", b"OA": "up", b"[B": "down", b"OB": "down", b"": "esc"}.get(rest, "other")
+        if c in (b"\r", b"\n"):
+            return "enter"
+        if c in (b"\x7f", b"\x08"):
+            return "delete"
+        if c == b"\t":
+            return "down"
+        if c == b"\x15":
+            return "clear"
+        more = 3 if c[0] >= 0xF0 else 2 if c[0] >= 0xE0 else 1 if c[0] >= 0xC0 else 0
+        for _ in range(more):
+            c += os.read(self.fd, 1)
+        text = c.decode("utf-8", "replace")
+        return ("char", text) if text.isprintable() else "other"
+
+    def forget_typing(self):
+        """Keys pressed while the screen before this one was up don't answer this one."""
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+
+    def draw(self, title, lines, foot="", step=""):
+        columns, rows = shutil.get_terminal_size((80, 25))
+        left = " " * max((columns - WIDTH) // 2, 1)
+        # Always at the same height, so the heading doesn't jump. Lower on a tall screen.
+        top = max(min((rows - 21) // 3, rows - len(lines) - 7), 1)
+        out = ["\033[H\033[2J" + "\n" * (top - 1), f"{left}\033[1;36mMODC-OS\033[0m   \033[90m{step}\033[0m", "", f"{left}\033[1;37m{title}\033[0m", ""]
+        out += [left + line for line in lines]
+        out += ["", f"{left}\033[90m{foot}\033[0m"]
+        sys.stdout.write("\n".join(out))
+        sys.stdout.flush()
+
+    def choose(self, title, options, at=0, foot="Up and Down to move, Enter to choose", step="", notes=()):
+        """options: (label, small text). Returns the number of the chosen one."""
+        self.forget_typing()
+        while True:
+            lines = [*notes, *([""] if notes else [])]
+            for n, (label, small) in enumerate(options):
+                lines.append(f"\033[0;30;46m  {label:<{WIDTH - 4}}\033[0m" if n == at else f"  {label}")
+                if small:
+                    lines += [f"    \033[90m{part}\033[0m" for part in small.split("\n")]
+            self.draw(title, lines, foot, step)
+            key = self.key()
+            if key == "up":
+                at = (at - 1) % len(options)
+            elif key == "down":
+                at = (at + 1) % len(options)
+            elif key == "enter":
+                return at
+            elif key == "esc":
+                raise Back
+            elif isinstance(key, tuple) and key[1].isdigit() and 0 < int(key[1]) <= len(options):
+                at = int(key[1]) - 1
+
+    def ask(self, title, fields, check, step="", notes=(), lower=False):
+        """fields: (label, text, hidden). Returns the texts when check() has no complaint."""
+        self.forget_typing()
+        texts, at, problem = [f[1] for f in fields], 0, ""
+        while True:
+            lines = list(notes) + ([""] if notes else [])
+            for n, (label, _text, hidden) in enumerate(fields):
+                shown = "•" * len(texts[n]) if hidden else texts[n]
+                shown = shown[-(WIDTH - 24):]
+                lines.append(f"{label:<18}\033[{'1;37' if n == at else '90'}m{shown}\033[0m" + ("\033[7m \033[0m" if n == at else ""))
+                lines.append("")
+            lines.append(f"\033[1;33m{problem}\033[0m" if problem else "")
+            self.draw(title, lines, "Enter to go on, Esc to go back", step)
+            key = self.key()
+            if key == "esc":
+                raise Back
+            if key in ("up", "down"):
+                at = (at + (1 if key == "down" else -1)) % len(fields)
+            elif key == "delete":
+                texts[at] = texts[at][:-1]
+            elif key == "clear":
+                texts[at] = ""
+            elif key == "enter":
+                if at < len(fields) - 1:
+                    at += 1
+                    continue
+                problem = check(*texts)
+                if not problem:
+                    return texts
+                at = 0
+                if len(fields) > 1:
+                    texts = ["" for _ in fields]
+            elif isinstance(key, tuple) and len(texts[at]) < 120:
+                problem = ""
+                texts[at] += key[1].lower() if lower else key[1]
+
+    def place(self, places, step="", before=None):
+        self.forget_typing()
+        typed, at = "", 0
+        while True:
+            found = find_places(typed, places)
+            if before and not typed:
+                found = [before, *(p for p in found if p != before)][:8]
+            at = min(at, max(len(found) - 1, 0))
+            lines = [f"Type your city, state or country: \033[1;37m{typed}\033[0m\033[7m \033[0m", ""]
+            for n, (name, _zone) in enumerate(found):
+                name = name if len(name) <= WIDTH - 6 else name[:WIDTH - 7] + "…"
+                lines.append(f"\033[0;30;46m  {name:<{WIDTH - 4}}\033[0m" if n == at else f"  {name}")
+            if not found:
+                lines.append("  \033[1;33mNothing found. Try the nearest big city.\033[0m")
+            lines += [""] * (11 - len(lines))
+            self.draw("Where are you?", lines, "Type to search, Up and Down to move, Enter to choose, Esc to go back", step)
+            key = self.key()
+            if key == "esc":
+                raise Back
+            if key == "up":
+                at = max(at - 1, 0)
+            elif key == "down":
+                at = min(at + 1, max(len(found) - 1, 0))
+            elif key == "enter" and found:
+                return found[at]
+            elif key == "delete":
+                typed, at = typed[:-1], 0
+            elif key == "clear":
+                typed, at = "", 0
+            elif isinstance(key, tuple) and len(typed) < 24:
+                typed, at = typed + key[1], 0
+
+
+def drive_note(disk):
+    return f"Has {disk['holds']} on it" if disk["holds"] else "Empty"
+
+
+def more(screen, a, found):
+    """Everything that has a good answer already."""
+    at = 0
+    while True:
+        options = [("Keyboard", a["keyboard"][1]), ("Drive", a["disk"]["name"]), ("Computer name", a["host"]), ("Encrypt the drive", "Yes, it asks for a password at every start" if a["encrypt"] else "No"),
+                   ("Sign in from other computers with SSH", "Yes, from your own network" if a["ssh"] else "No"), ("Done", "")]
+        try:
+            at = screen.choose("More options", options, at)
+        except Back:
+            return
+        if at == len(options) - 1:
+            return
+        try:
+            if at == 0:
+                a["keyboard"] = pick_keyboard(screen, [k[0] for k in KEYBOARDS].index(a["keyboard"][0]))
+            elif at == 1:
+                a["disk"] = found[screen.choose("Which drive?", [(d["name"], drive_note(d)) for d in found], found.index(a["disk"]))]
+            elif at == 2:
+                a["host"] = screen.ask("The name of this computer on your network", [("Name", a["host"], False)], lambda h: "" if re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?", h) else "Small letters, digits and dashes only.", lower=True)[0]
+            elif at == 3 and a["encrypt"]:
+                a["encrypt"] = ""
+            elif at == 3:
+                a["encrypt"] = screen.ask("A password for the drive", [("Password", "", True), ("Again", "", True)], password_problem,
+                                          notes=["Someone has to type it at every start, also after a power cut.", "Without it, nobody can read the drive. Not even you."])[0]
+            else:
+                a["ssh"] = not a["ssh"]
+        except Back:
+            pass
+
+
+def pick_keyboard(screen, at):
+    """More than fits on a small screen, so a window of them moves along."""
+    screen.forget_typing()
+    while True:
+        first = min(max(at - 5, 0), len(KEYBOARDS) - 11)
+        screen.draw("Your keyboard", [f"\033[0;30;46m  {name:<{WIDTH - 4}}\033[0m" if n == at else f"  {name}" for n, (_k, name) in enumerate(KEYBOARDS)][first:first + 11], "Up and Down to move, Enter to choose")
+        key = screen.key()
+        if key == "enter":
+            subprocess.run(["loadkeys", KEYBOARDS[at][0]], capture_output=True)
+            return KEYBOARDS[at]
+        if key == "esc":
+            raise Back
+        at = max(at - 1, 0) if key == "up" else min(at + 1, len(KEYBOARDS) - 1) if key == "down" else at
+
+
+def questions(screen, a=None):
+    a = a or {"edition": "desktop", "user": "", "password": "", "zone": None, "disk": None, "host": "modc", "encrypt": "", "ssh": False, "keyboard": KEYBOARDS[0]}
+    places = load_places()
+    found = disks()
+    while not found:
+        screen.choose("No drive to install on", [("Look again", "")], notes=["It needs a drive of 20 GB or more, besides the one this started from."])
+        found = disks()
+    if a["disk"] not in found:
+        a["disk"] = found[0]
+    at = 0
+    while True:
+        step = f"{at + 1} of 5"
+        try:
+            if at == 0:
+                n = screen.choose("What should this computer be?", [
+                    ("Desktop", "A full desktop, with your server in its own window"),
+                    ("Server", "No desktop. You use it from your phone or another computer")], 1 if a["edition"] == "server" else 0, step=step)
+                a["edition"] = ("desktop", "server")[n]
+                a["ssh"] = a["edition"] == "server"
+            elif at == 1:
+                a["user"] = screen.ask("Your name to sign in with", [("User name", a["user"], False)], name_problem, step, lower=True)[0]
+            elif at == 2:
+                a["password"] = screen.ask("Your password", [("Password", "", True), ("Again", "", True)], password_problem, step,
+                                           notes=["For this computer and for My Own Data Center. At least 8 characters."])[0]
+            elif at == 3:
+                a["zone"] = screen.place(places, step, a["zone"])
+            else:
+                d = a["disk"]
+                warn = f"Everything on it will be erased{': it has ' + d['holds'] + ' on it' if d['holds'] else ''}."
+                notes = [f"{'Desktop' if a['edition'] == 'desktop' else 'Server'} for \033[1;37m{a['user']}\033[0m, {a['zone'][0]}", "", f"Drive: \033[1;37m{d['name']}\033[0m", f"\033[1;33m{warn}\033[0m"]
+                options = [("Erase the drive and install", "")] + ([("Use another drive", "")] if len(found) > 1 else []) + [("More options", "Keyboard, computer name, encryption, SSH")]
+                n = screen.choose("Ready to install", options, notes=notes, step=step, foot="Enter to choose, Esc to go back")
+                if n == 0:
+                    return a
+                if n == len(options) - 1:
+                    more(screen, a, found)
+                else:
+                    a["disk"] = found[screen.choose("Which drive?", [(x["name"], drive_note(x)) for x in found], found.index(d), step=step)]
+                continue
+            at += 1
+        except Back:
+            at = max(at - 1, 0)
+
+
+def clock(seconds):
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
+def work(screen, a):
+    """Installs with these answers. Returns how long it took, or None when it did not finish."""
+    os.makedirs(RUN, mode=0o700, exist_ok=True)
+    for old in glob.glob(f"{RUN}/*"):
+        os.unlink(old)
+    shutil.rmtree(STATE, ignore_errors=True)
+    path = f"{RUN}/answers"
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(answers(a, os.path.isdir("/sys/firmware/efi")))
+    started = time.time()
+    with open(LOG, "ab") as log:
+        job = subprocess.Popen(["/usr/local/bin/up-modc-install", f"--{a['edition']}", "--answers", path], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    shown = 0.0
+    while job.poll() is None:
+        part, what = progress()
+        # It never goes back, and it creeps on during a long step, so nobody thinks it hangs.
+        shown = max(shown, part, min(shown + 0.0008, part + 0.05, 0.99))
+        full = max(int(shown * (WIDTH - 8)), 3)
+        screen.draw("Installing", [what, "", f"\033[46m{' ' * full}\033[0;90m{'░' * (WIDTH - 8 - full)}\033[0m {int(shown * 100):3d}%", "", f"\033[90m{clock(time.time() - started)}\033[0m"], "You can leave it alone.")
+        screen.key(0.5)
+    if os.path.exists(path):
+        os.unlink(path)
+    return time.time() - started if job.returncode == 0 else None
+
+
+def reason():
+    """What to tell about a failure: Up's own words when it left some, else the last lines."""
+    said = read(f"{STATE}/install_failed.txt")
+    tail = [re.sub(r"\033\[[0-9;]*m", "", line)[:WIDTH] for line in (read(LOG) + "\n" + read(UP_LOG)).splitlines() if line.strip()]
+    return ([said[:WIDTH], ""] if said else []) + tail[-8:]
+
+
+def main():
+    with Screen() as screen:
+        a = None
+        while True:
+            a = questions(screen, a)
+            took = work(screen, a)
+            if took is None:
+                n = screen.choose("It did not finish", [("Try again", "With the same answers, or others"), ("Open a terminal", f"The whole log is {LOG}")], notes=reason())
+                if n == 0:
+                    continue
+                return 1
+            subprocess.run("sync; cp -n /var/log/up/* /mnt/var/log/up/; cp /var/log/up-modc-install.log /mnt/var/log/up/; umount -R /mnt; sync", shell=True, capture_output=True)
+            lines = [f"Installed in {int(took) // 60} min {int(took) % 60} s.", "", "Take out the USB stick, then press Enter to restart."]
+            if a["edition"] == "server":
+                lines += ["", "After the restart its screen shows the address to open."]
+            screen.forget_typing()
+            screen.draw("Done", lines, "")
+            while screen.key() != "enter":
+                pass
+            subprocess.run(["reboot"])
+            return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

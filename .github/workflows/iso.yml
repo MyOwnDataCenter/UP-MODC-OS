@@ -30,13 +30,20 @@ jobs:
     container:
       image: archlinux:latest
       options: --privileged
+      volumes: [/usr/local/lib/android:/host/android, /usr/share/dotnet:/host/dotnet, /opt/hostedtoolcache:/host/tools]
     steps:
       - name: Install archiso
-        run: pacman -Syu --noconfirm archiso git
+        run: |
+          # Two whole systems and their ISO need the room.
+          rm -rf /host/*/*
+          df -h /
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Syu --noconfirm archiso git
       - uses: actions/checkout@v4
       - name: Check the scripts
         run: |
-          for f in iso/build.sh iso/arm/prepare.sh iso/live/up-modc-install iso/live/hand-over-password iso/target/900-modc.sh iso/target/first-start iso/target/welcome iso/target/server/{setup.sh,prepare-installer,console,up-update}; do
+          for f in iso/build.sh iso/arm/prepare.sh iso/live/up-modc-install iso/live/hand-over-password iso/live/fast/* iso/system/make-system.sh iso/system/bin/mksquashfs iso/target/900-modc.sh iso/target/first-start iso/target/welcome iso/target/server/{setup.sh,prepare-installer,console,up-update}; do
             bash -n "$f"
           done
       - name: Build

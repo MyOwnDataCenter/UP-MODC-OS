@@ -1,9 +1,12 @@
 # Status
 
-Updated January 1, 2027.
+Updated January 2, 2027.
 
 ## Works
 
+- **A fast installer (1.0.1H):** the ISO carries both systems complete (`iso/system/make-system.sh`), and Up's own scripts run on
+  the copy with stand-ins for what they would download (`iso/live/fast`). The screens are `iso/live/installer`.
+- **The server's status and address in Up's top bar (1.0.1G):** `bin/modc-bar`.
 - **One installer, two editions (1.0.1F):** Desktop, with all of Up, or Server, without a desktop. A server sets MODC up after
   the restart and shows its address and your user name on its own screen, with a terminal sign-in below.
 - **Intel and AMD ISO and ARM ISO, both from `main`, with Up 0.6.10:** tested in virtual machines (UEFI, BIOS, encrypted disks, a

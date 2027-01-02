@@ -1,0 +1,22 @@
+#!/bin/bash
+# In pacman's place while installing. The system has its packages already, so asking for them again is done at
+# once, without a network. Only something that is really missing, like NVIDIA's driver, is downloaded.
+real=/usr/bin/pacman
+sync=0
+names=()
+for word in "$@"; do
+	case "$word" in
+		-S | -Sy | -Su | -Syu | -Syyu) sync=1 ;;
+		-Sw* | -S[a-z]* | -Q* | -T* | -R* | -U* | -F* | -D*) exec "$real" "$@" ;;
+		-*) ;;
+		*) names+=("$word") ;;
+	esac
+done
+[ "$sync" = 1 ] || exec "$real" "$@"
+[ ${#names[@]} -gt 0 ] || exit 0
+missing=$("$real" -T "${names[@]}")
+[ -n "$missing" ] || exit 0
+touch /up-state/downloading 2>/dev/null || true
+# Together with an update: a new driver for an old kernel would not start.
+# shellcheck disable=SC2086
+exec "$real" -Syu --noconfirm --needed --noprogressbar $missing

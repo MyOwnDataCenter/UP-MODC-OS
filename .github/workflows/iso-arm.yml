@@ -37,6 +37,7 @@ jobs:
           docker import "$f" alarm
       - name: Build
         run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache
           docker run --rm --privileged -v "$PWD:/w" -w /w alarm bash -c 'iso/arm/prepare.sh && OUT=/w/release iso/build.sh'
       - uses: actions/upload-artifact@v4
         with:

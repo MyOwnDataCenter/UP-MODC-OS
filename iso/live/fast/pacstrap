@@ -1,0 +1,54 @@
+#!/bin/bash
+# In pacstrap's place while installing: unpacks the ready-made system from the ISO instead of downloading one.
+# Called by Up's bootstrap.sh as: pacstrap -K /mnt PACKAGES...
+set -euo pipefail
+new=/mnt
+state=/run/up-modc
+edition=$(cat "$state/edition")
+inside=usr/local/share/up-modc/systems/$edition
+image=""
+for image in /run/archiso/copytoram/airootfs.sfs /run/archiso/bootmnt/arch/*/airootfs.sfs; do [ ! -f "$image" ] || break; done
+[ -f "$image" ] || { echo "The system is not on this ISO" >&2; exit 1; }
+mountpoint -q "$new" || { echo "$new is not mounted" >&2; exit 1; }
+
+# On a second try after a failure.
+rm -rf "$new/.copy"
+echo "Unpacking the $edition system"
+unsquashfs -force -no-progress -percentage -dest "$new/.copy" "$image" "$inside" 2>"$state/unpack.log" |
+	while read -r percent; do echo "$percent" >"$state/percent"; done || { cat "$state/unpack.log" >&2; exit 1; }
+from=$new/.copy/$inside
+
+# The drive's start-up partition can't keep owners, so this is a plain copy.
+cp -r --no-preserve=all "$from/boot/." "$new/boot/"
+rm -rf "$from/boot"
+# Up has the log and its answers mounted in the new system already, so those folders are merged into.
+merge() {
+	local entry name
+	for entry in "$1"/* "$1"/.[!.]*; do
+		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		name=${entry##*/}
+		if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -d "$2/$name" ]; then
+			if ! mountpoint -q "$2/$name"; then
+				chmod --reference="$entry" "$2/$name"
+				chown --reference="$entry" "$2/$name"
+			fi
+			merge "$entry" "$2/$name"
+		else
+			mv -f "$entry" "$2/$name"
+		fi
+	done
+}
+merge "$from" "$new"
+rm -rf "$new/.copy"
+
+# What is this computer's own: its id, and the package keys this live system has just made.
+systemd-machine-id-setup --root="$new" >/dev/null
+mkdir -p "$new/etc/pacman.d"
+rm -rf "$new/etc/pacman.d/gnupg"
+cp -a /etc/pacman.d/gnupg "$new/etc/pacman.d/"
+find "$new/etc/pacman.d/gnupg" -type s -delete
+# Up's setup runs in the new system with the same stand-ins, until MODC's step takes them away.
+mkdir -p "$new/usr/local/share/up-modc" "$new/run"
+cp -r /usr/local/share/up-modc/fast "$new/usr/local/share/up-modc/"
+echo 100 >"$state/percent"
+echo "Unpacked"
