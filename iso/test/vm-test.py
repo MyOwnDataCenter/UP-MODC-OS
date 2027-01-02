@@ -131,7 +131,8 @@ class VM:
         picture = WORK / f"{self.name}.ppm"
         self.monitor(f"screendump {picture}")
         data = picture.read_bytes()
-        return data.count(b"\x00\xaa\xaa") + data.count(b"\x55\x55\x55") > 5000
+        # Long enough not to be a letter, in either half of a bar that is half full.
+        return any(color * 200 in data for color in (b"\x00\xaa\xaa", b"\x55\x55\x55"))
 
     def off(self):
         try:
