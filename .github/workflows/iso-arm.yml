@@ -3,7 +3,8 @@ name: Installer ISO for ARM
 on:
   workflow_dispatch:
   push:
-    branches: [arm64]
+    branches: [main]
+    paths: ['iso/**', '!iso/test/**', 'install.sh']
 
 permissions:
   contents: read

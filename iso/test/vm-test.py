@@ -359,7 +359,7 @@ def install():
         for k, v in answers.items():
             vm.send(f"echo '{k}={v}' >>/tmp/answers")
         if EXISTING:
-            vm.send("rm -rf /usr/local/share/up-modc/up/up-modc/{source,up-commit,first-start,welcome,up-modc-setup.service} /usr/local/share/up-modc/up/migrations/900-modc.sh")
+            vm.send("rm -rf /usr/local/share/up-modc/up/up-modc/{source,first-start,welcome,up-modc-setup.service} /usr/local/share/up-modc/up/migrations/900-modc.sh")
         vm.send(f"up-modc-install {'--server' if SERVER else '--desktop'} --answers /tmp/answers; echo INSTALLER_EXIT=$?")
         got = vm.wait(["UNATTENDED_INSTALL_OK", "UNATTENDED_INSTALL_FAIL"], 14400 if ARM else 5400)
         if not check("Up installs from the ISO", got.endswith("OK")):
@@ -706,7 +706,8 @@ def existing():
             until(lambda: ssh("test -S /run/user/1000/bus", ok=True), 120)
         check("It leaves the terminal that blocks sudo", "continues in one that can" in said)
         check("The one-line install finishes", code == 0 and "My Own Data Center is running" in said, f"exit {code}")
-        check("The cache folder still belongs to the owner", ssh(f"stat -c %U /home/{USER}/.cache") == USER)
+        owner = ssh(f"stat -c %U /home/{USER}/.cache")
+        check("The cache folder still belongs to the owner", owner == USER, owner)
         check("Up's updater went through", "Up's updater stopped before its end" not in said, said[max(0, said.find("Up's updater stopped before its end") - 2500):][:2600] if "Up's updater stopped before its end" in said else "")
         print("Up", ssh("cat /usr/local/share/up/version"))
         web = Web()

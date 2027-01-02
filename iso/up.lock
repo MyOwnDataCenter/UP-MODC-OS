@@ -1,4 +1,4 @@
 # The exact Up Linux this ISO installs. After installing, up-update follows Up's own main branch.
 UP_REPO=https://github.com/calledtoconstruct/up.git
 UP_BRANCH=main
-UP_COMMIT=fb82ba1e7993356a9a30e2d69a95a1d04c332a72
+UP_COMMIT=c714393909ff106d2cbd7bc269ffcee61073a507
