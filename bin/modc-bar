@@ -20,6 +20,7 @@ CLASS = "UpQuickBar"
 SERVICES = ["omarchyd.service", "omarchy-server-web.service"]
 SETUP_STATE = "/var/lib/up-modc/state"
 MARGIN = 14
+CLOSE, ROOM = 8, 30
 CHECK_SECONDS = 4
 GREEN, AMBER = "#4ade80", "#fbbf24"
 DEFAULT_THEME = {"background": "#1e1e2e", "foreground": "#cdd6f4", "accent": "#89b4fa", "urgent": "#f38ba8", "fontFamily": "DejaVu Sans Mono"}
@@ -164,6 +165,18 @@ def free_space(pixels, width, height, stride, channels, own=None):
     return best
 
 
+def spot(left, right, wide, own=None):
+    """Where to put it: near the items on the right, which grow and shrink with their numbers. It stays while
+    that is fine, and steps aside when one of them has come too close."""
+    if own:
+        gap = right - own[1]
+        if gap < CLOSE:
+            return max(own[0] - 48, left + 4)
+        if own[1] - own[0] == wide and gap <= 72 and own[0] >= left + 4:
+            return own[0]
+    return max(right - wide - ROOM, left + 4)
+
+
 def find_bar():
     """The bar's window. xdotool comes with Up."""
     try:
@@ -243,7 +256,7 @@ def show(bar_id):
         if clear is not None:
             at = clear * shot.get_n_channels() + 4 * shot.get_rowstride()
             now["theme"]["background"] = "#%02x%02x%02x" % tuple(pixels[at:at + 3])
-        room = right - left - MARGIN - 8
+        room = right - left - MARGIN - CLOSE
         for label in labels(now["state"], now["ip"], number, now["shared"]):
             wide = fill(label)
             if wide <= room:
@@ -252,7 +265,10 @@ def show(bar_id):
             now["own"] = None
             window.hide()
             return
-        x = right - wide - 8
+        x = spot(left, right, wide, now["own"])
+        if now["own"] and x < now["own"][0] and right - now["own"][1] < CLOSE:
+            # Something had grown to under this item, where it can't be seen. Look again when it can.
+            GLib.timeout_add(250, lambda: place() and False)
         window.set_size_request(wide, height)
         window.resize(wide, height)
         window.move(x, 0)

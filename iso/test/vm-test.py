@@ -516,7 +516,7 @@ def use():
     step("Desktop and app window")
     # The screen turns itself off after ten minutes without a key. The pictures need it on.
     ssh(as_user("xset s off -dpms; xset dpms force on"), ok=True)
-    window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class modc")), 90)
+    window = until(lambda: ssh(as_user("xdotool search --onlyvisible --class '^modc$'")), 90)
     check("MODC's own window opens by itself", bool(window) and window.split()[0].isdigit(), window)
     nap(12)
     # On top of it: the question whether to work with the keyboard or the mouse.
@@ -674,7 +674,7 @@ def use():
         return isinstance(rows, list) and all(any(a["id"] == i and a["state"] == "running" for a in rows) for i in APPS)
     check("The apps are back by themselves", until(all_back, 180, 5))
     nap(15)
-    check("The window does not open again", ssh(as_user("xdotool search --onlyvisible --class modc")) == "")
+    check("The window does not open again", ssh(as_user("xdotool search --onlyvisible --class '^modc$'")) == "")
     ssh("rm /etc/lightdm/lightdm.conf.d/90-test.conf")
     vm.off()
 
