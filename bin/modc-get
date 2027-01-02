@@ -350,9 +350,9 @@ def ready_yay():
     say("Adding yay, the program that builds AUR packages")
     script = os.path.join(UP_ROOT, "configs/scripts/install-yay.sh")
     log = "/var/log/up/install.log"
-    if platform.machine() == "aarch64" and os.path.isfile(script):
-        # Up's script would add a package store that has nothing for ARM, and break every later install.
-        print("Up Linux has no yay for ARM computers yet, so AUR packages can't be installed. Try Arch or Flathub.")
+    if platform.machine() == "aarch64" and os.path.isfile(script) and not os.path.exists(os.path.join(UP_ROOT, "configs/pacman/up-arm-kernel")):
+        # Before 0.6.10, Up's script adds a package store that had nothing for ARM, and breaks every later install.
+        print("This version of Up Linux has no yay for ARM computers, so AUR packages can't be installed. Update Up Linux first: up-update")
         return False
     if os.path.isfile(script):
         # The AUR is a busy site that now and then refuses a download, so it is asked three times.
